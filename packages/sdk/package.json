@@ -1,0 +1,12 @@
+{
+  "name": "@rumsdlc/sdk",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./dist/index.js",
+    "./local": "./dist/local.js",
+    "./github": "./dist/github.js"
+  },
+  "scripts": { "build": "tsc" }
+}

@@ -101,13 +101,13 @@ func build() error {
 // The source manifest records the exact code, docs and acceptance evidence.
 func sourceArchive(path string) error {
 	names := []string{"go.mod", ".gitignore", ".gitattributes", "README.md", "ACCEPTANCE.md", "CHANGELOG.md", "release-please-config.json", ".release-please-manifest.json"}
-	for _, folder := range []string{"cmd", "internal", "tests", ".github", "evidence", "installer-skill", "docs"} {
+	for _, folder := range []string{"cmd", "internal", "tests", ".github", "evidence", "installer-skill", "docs", "packages"} {
 		err := filepath.WalkDir(folder, func(name string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
 			if entry.IsDir() {
-				if entry.Name() == "__pycache__" {
+				if entry.Name() == "__pycache__" || entry.Name() == "node_modules" || entry.Name() == "dist" {
 					return filepath.SkipDir
 				}
 				return nil

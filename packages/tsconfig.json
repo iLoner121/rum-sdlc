@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "strict": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "jsx": "react-jsx",
+    "jsxImportSource": "preact",
+    "paths": {
+      "@rumsdlc/sdk": ["./sdk/src/index.ts"],
+      "@rumsdlc/sdk/*": ["./sdk/src/*.ts"]
+    }
+  },
+  "include": ["sdk/src", "web/src", "sdk/test", "web/test"]
+}

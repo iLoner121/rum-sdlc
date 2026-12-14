@@ -13,3 +13,5 @@
 /migrate
 /migrate.exe
 __pycache__/
+/packages/**/node_modules/
+/packages/*/dist/

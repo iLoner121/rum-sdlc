@@ -1,0 +1,19 @@
+{
+  "name": "rumsdlc-workspace",
+  "private": true,
+  "workspaces": ["sdk", "web"],
+  "engines": { "node": ">=22.14" },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test sdk/test/*.test.ts web/test/*.test.ts*",
+    "build": "npm run build -w sdk && npm run build -w web",
+    "build:local": "npm run build -w sdk && npm run build -w web -- local",
+    "check:local": "npm run build -w sdk && npm run build -w web -- local --check"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "esbuild": "^0.27.0",
+    "tsx": "^4.20.0",
+    "typescript": "~5.9.3"
+  }
+}

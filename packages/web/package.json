@@ -1,0 +1,14 @@
+{
+  "name": "@rumsdlc/web",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node build.mjs" },
+  "dependencies": {
+    "@rumsdlc/sdk": "0.0.0",
+    "marked": "15.0.12",
+    "preact": "^10.28.0"
+  },
+  "devDependencies": {
+    "preact-render-to-string": "^6.6.0"
+  }
+}

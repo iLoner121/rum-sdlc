@@ -1,6 +1,7 @@
 name: RumSDLC release
 on:
   push:
+    paths-ignore: ['packages/**', '.github/workflows/pages.yml']
     branches: [main]
   workflow_dispatch:
 permissions:

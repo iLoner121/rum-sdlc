@@ -26,7 +26,19 @@ type Plan struct {
 	Changes    []string `json:"changes"`
 }
 
+func webOnly(paths []string) bool {
+	for _, path := range paths {
+		if !strings.HasPrefix(path, "packages/") && path != ".github/workflows/pages.yml" {
+			return false
+		}
+	}
+	return len(paths) > 0
+}
+
 func impact(message string, paths []string) int {
+	if webOnly(paths) {
+		return 0
+	}
 	title := strings.Split(message, "\n")[0]
 	if regexp.MustCompile(`^chore(?:\([^)]*\))?: release `).MatchString(title) {
 		return 0
@@ -69,11 +81,13 @@ func plan(base, source string) (Plan, error) {
 		if e != nil {
 			return p, e
 		}
-		paths, e := git("diff-tree", "--root", "--no-commit-id", "--name-only", "-r", sha)
+		// Include changes introduced by merge resolutions, without counting the
+		// merge title alone as a native change for a web-only branch.
+		paths, e := git("diff-tree", "--root", "--diff-merges=first-parent", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", sha)
 		if e != nil {
 			return p, e
 		}
-		n := impact(message, strings.Split(paths, "\n"))
+		n := impact(message, strings.Split(strings.TrimSuffix(paths, "\x00"), "\x00"))
 		if n > 0 {
 			p.Changes = append(p.Changes, sha+" "+strings.Split(message, "\n")[0])
 		}
