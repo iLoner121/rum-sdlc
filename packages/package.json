@@ -10,7 +10,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test sdk/test/*.test.ts web/test/*.test.ts*",
+    "test": "node --import tsx --test sdk/test/*.test.ts web/test/*.test.*",
     "build": "npm run build -w sdk && npm run build -w web",
     "build:local": "npm run build -w sdk && npm run build -w web -- local",
     "check:local": "npm run build -w sdk && npm run build -w web -- local --check"

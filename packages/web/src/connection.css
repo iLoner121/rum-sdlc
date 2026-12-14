@@ -1,0 +1,6 @@
+.connect { max-width: 38rem; margin: clamp(1rem, 8vh, 6rem) auto; }
+.connect h2 { margin-top: .5rem; }
+.connect input { width: 100%; }
+.repository { min-height: 3.5rem; padding-block: .6rem; border-top: 1px solid var(--line); cursor: pointer; }
+.repository > span:first-of-type { flex: 1; min-width: 8rem; overflow-wrap: anywhere; }
+.repository input { width: 1.15rem; height: 1.15rem; accent-color: var(--accent); }
