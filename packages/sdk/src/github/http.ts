@@ -1,0 +1,120 @@
+export class GitHubError extends Error {
+  constructor(readonly kind: 'auth' | 'denied' | 'missing' | 'rate' | 'network' | 'identity' | 'invalid', message: string) {
+    super(message)
+  }
+}
+
+export interface TransportOptions {
+  getAccessToken: () => Promise<string> | string
+  fetch?: typeof fetch
+  concurrency?: number
+  timeoutMs?: number
+}
+
+const MB = 1024 * 1024
+
+async function read(response: Response, limit: number) {
+  const reader = response.body?.getReader()
+  if (!reader) throw new GitHubError('invalid', 'GitHub 返回了空响应')
+  const decoder = new TextDecoder('utf-8', { fatal: true })
+  let bytes = 0
+  let result = ''
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) return result + decoder.decode()
+      bytes += value.byteLength
+      if (bytes > limit) throw new GitHubError('invalid', '文件超出读取上限')
+      result += decoder.decode(value, { stream: true })
+    }
+  } finally {
+    reader.releaseLock()
+  }
+}
+
+function rateLimit(headers: Headers) {
+  const after = headers.get('Retry-After')
+  const retry = after && /^\d+$/.test(after) ? Date.now() + Number(after) * 1000 : Date.parse(after ?? '')
+  const reset = Number(headers.get('X-RateLimit-Reset')) * 1000
+  const until = retry || reset
+  return until > Date.now() ? until : Date.now() + 60_000
+}
+
+/** One transport belongs to one authenticated session. Quota and slots apply across repositories. */
+export class GitHubTransport {
+  private readonly abort = new AbortController()
+  private readonly queue: (() => void)[] = []
+  private slots: number
+  private resumeAt = 0
+
+  constructor(private readonly options: TransportOptions) {
+    this.slots = options.concurrency ?? 3
+    if (!Number.isSafeInteger(this.slots) || this.slots < 1) throw new RangeError('Invalid concurrency')
+  }
+
+  close() { this.abort.abort() }
+
+  async get(path: string, options: { etag?: string; raw?: boolean; limit?: number } = {}) {
+    if (this.slots) this.slots--
+    else await new Promise<void>(run => this.queue.push(run))
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), this.options.timeoutMs ?? 20_000)
+    const signal = AbortSignal.any([this.abort.signal, controller.signal])
+    try {
+      signal.throwIfAborted()
+      this.checkQuota()
+      const token = (await this.options.getAccessToken()).trim()
+      if (!token) throw new GitHubError('auth', '请提供只读 GitHub Token')
+      const headers = new Headers({
+        Accept: options.raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json',
+        Authorization: 'Bearer ' + token,
+      })
+      if (options.etag) headers.set('If-None-Match', options.etag)
+      const request = this.options.fetch ?? globalThis.fetch
+      const response = await request('https://api.github.com' + path, {
+        headers, signal, redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+      })
+      const status = response.status
+      if (status === 304 && options.etag) return { unchanged: true } as const
+      if (status === 429 || (status === 403 && (response.headers.has('Retry-After') ||
+          response.headers.get('X-RateLimit-Remaining') === '0'))) {
+        this.resumeAt = Math.max(this.resumeAt, rateLimit(response.headers))
+        this.checkQuota()
+      }
+      if (status === 401) throw new GitHubError('auth', 'GitHub 凭据已失效，请重新连接')
+      if (status === 403) throw new GitHubError('denied', '当前账号没有访问权限')
+      if (status === 404) throw new GitHubError('missing', '仓库或对象不存在，或已不可见')
+      if (!response.ok) throw new GitHubError(status >= 500 ? 'network' : 'invalid', 'GitHub 请求失败 (' + status + ')')
+      const text = await read(response, options.limit ?? 8 * MB)
+      return { unchanged: false, text, etag: response.headers.get('ETag') ?? undefined } as const
+    } catch (e) {
+      if (e instanceof GitHubError) throw e
+      if (e instanceof TypeError && !signal.aborted && e.message.includes('encoded data')) {
+        throw new GitHubError('invalid', '文件编码无效')
+      }
+      throw new GitHubError('network', signal.aborted ? '读取超时或已取消' : 'GitHub 暂时无法连接')
+    } finally {
+      clearTimeout(timeout)
+      controller.abort()
+      const next = this.queue.shift()
+      if (next) next()
+      else this.slots++
+    }
+  }
+
+  private checkQuota() {
+    if (Date.now() < this.resumeAt) {
+      throw new GitHubError('rate', 'GitHub 请求受限，请在 ' + new Date(this.resumeAt).toLocaleTimeString() + ' 后刷新')
+    }
+  }
+
+  async json(path: string) {
+    const result = await this.get(path)
+    return JSON.parse(result.text!)
+  }
+
+  async blob(path: string, limit = 100 * MB) {
+    const result = await this.get(path, { raw: true, limit })
+    return result.text!
+  }
+}

@@ -6,8 +6,8 @@ const files = new Map([
 /** Resource paths are decoded once and always relative to the repository root. */
 export function isDocumentPath(path: string): boolean {
   return path.startsWith('documents/') && /\.md$/i.test(path)
-    && !/[\\:%?#\x00-\x1f\x7f]/.test(path)
-    && path.split('/').every(part => part && part !== '.' && part !== '..')
+    && !/[\\:%?#\p{Cc}]/u.test(path)
+    && path.split('/').every(part => part && !['.', '..', '.git', '.workflow.lock', '__pycache__'].includes(part))
 }
 
 export function documentPath(table: string, id: string, field = 'description'): string {
@@ -30,7 +30,7 @@ export function resolveDocumentLink(basePath: string, href: string): { path: str
     const anchor = split < 0 ? '' : decodeURIComponent(href.slice(split + 1))
     if (split === 0) return { path: basePath, anchor }
     const relative = decodeURIComponent(split < 0 ? href : href.slice(0, split))
-    if (!/\.md$/i.test(relative) || relative.startsWith('/') || /[\\:%?#\x00-\x1f\x7f]/.test(relative)) return null
+    if (!/\.md$/i.test(relative) || relative.startsWith('/') || /[\\:%?#\p{Cc}]/u.test(relative)) return null
     const parts = basePath.split('/').slice(0, -1)
     for (const part of relative.split('/')) {
       if (part === '..') {

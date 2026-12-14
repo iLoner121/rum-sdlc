@@ -1,8 +1,13 @@
 {
   "name": "rumsdlc-workspace",
   "private": true,
-  "workspaces": ["sdk", "web"],
-  "engines": { "node": ">=22.14" },
+  "workspaces": [
+    "sdk",
+    "web"
+  ],
+  "engines": {
+    "node": ">=22.14"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test sdk/test/*.test.ts web/test/*.test.ts*",
@@ -13,6 +18,7 @@
   "devDependencies": {
     "@types/node": "^22.15.0",
     "esbuild": "^0.27.0",
+    "fake-indexeddb": "^6.2.4",
     "tsx": "^4.20.0",
     "typescript": "~5.9.3"
   }
