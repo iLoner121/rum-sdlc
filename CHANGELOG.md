@@ -1,5 +1,22 @@
 # 版本记录
 
+## [1.5.0](https://github.com/iLoner121/rum-sdlc/compare/v1.4.0...v1.5.0) (2026-12-14)
+
+
+### Features
+
+* **sdk:** Align snapshot queries with Go Core [T25] ([208d628](https://github.com/iLoner121/rum-sdlc/commit/208d628391f6a2a8de78ec455bd74ffefc700bc2))
+* **sdk:** Read GitHub snapshots with scoped caching [T26] ([3ff3d64](https://github.com/iLoner121/rum-sdlc/commit/3ff3d6495973ccf2ac6f700ad791e21e9d5efd60))
+* **web:** Connect the Pages dashboard to GitHub [T29] ([3e0181c](https://github.com/iLoner121/rum-sdlc/commit/3e0181c8a30f0b24200f5e2c5183bcbadd97fe70))
+* **webui:** Embed the shared dual-source dashboard [T30] ([4c9dae8](https://github.com/iLoner121/rum-sdlc/commit/4c9dae8b054e2ced0814565d102f1719fd2178b9))
+* **webui:** Serve verified local and remote snapshots [T27] ([510bcc0](https://github.com/iLoner121/rum-sdlc/commit/510bcc02fac6d351e06fe448d121651791b2252d))
+
+
+### Bug Fixes
+
+* **sdk:** Reject orphaned historical memberships [T25] ([5853ed0](https://github.com/iLoner121/rum-sdlc/commit/5853ed02194ce479c917be6d65a06bccda3df5c2))
+* **web:** Restore access after repository revalidation [T29] ([4fe538e](https://github.com/iLoner121/rum-sdlc/commit/4fe538ead8c165be13dbee315e42eda752a7a978))
+
 ## [1.4.0](https://github.com/iLoner121/rum-sdlc/compare/v1.3.0...v1.4.0) (2026-11-28)
 
 
