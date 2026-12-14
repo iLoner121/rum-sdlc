@@ -26,7 +26,8 @@ export class PagesSession {
   private readonly source: GitHubProvider
   private state = empty()
   private closed = false
-  private readonly revoked = new Set<string>()
+  private readonly revoked = new Map<string, number>()
+  private generation = 0
 
   constructor(token: string, private readonly publish: (state: SessionState) => void,
               cache: CacheAdapter, request?: GitHubOptions['fetch']) {
@@ -44,13 +45,13 @@ export class PagesSession {
           this.closed = true
           return
         }
-        this.revoked.add(repo)
-        if (!this.state.watched.some(item => item.locator.toLowerCase() === repo)) return
+        this.revoked.set(repo, ++this.generation)
+        const watched = this.state.watched.some(item => item.locator.toLowerCase() === repo)
         this.update({
           repositories: this.state.repositories.filter(row => row.locator.toLowerCase() !== repo),
           watched: this.state.watched.filter(row => row.locator.toLowerCase() !== repo),
           result: this.state.result && this.visible(this.state.result),
-          error: '仓库已不可见或身份发生变化，已停止展示其数据。',
+          error: watched ? '仓库已不可见或身份发生变化，已停止展示其数据。' : this.state.error,
         })
       },
     })
@@ -96,17 +97,27 @@ export class PagesSession {
       const watched = await this.source.watchlist()
       this.update({ account, watched })
       if (watched.length) await this.load()
-      else this.update({ repositories: await this.source.discover() })
+      else await this.scan()
     })
   }
 
-  discover() {
-    return this.run(async () => this.update({ repositories: await this.source.discover() }))
+  discover() { return this.run(() => this.scan()) }
+
+  private async scan() {
+    const started = this.generation
+    const repositories = await this.source.discover()
+    for (const row of repositories) {
+      const key = row.locator.toLowerCase()
+      if (row.project && (this.revoked.get(key) ?? 0) <= started) this.revoked.delete(key)
+    }
+    this.update({ repositories })
   }
 
   add(locator: string) {
     return this.run(async () => {
+      const started = this.generation
       const row = await this.source.inspect(locator)
+      if ((this.revoked.get(locator.toLowerCase()) ?? 0) > started) return
       if (!row.project) {
         this.update({ error: row.error ?? '没有找到有效的 RumSDLC 项目身份文件。' })
         return

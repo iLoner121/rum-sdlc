@@ -102,3 +102,21 @@ test('late refresh cannot restore a project whose document access was revoked', 
   assert.equal(final.result!.data[0].source.locator, 'org/RumSDLC_b')
   assert.equal(final.result!.coverage.failed, 1)
 })
+
+test('rediscovery can reauthorize a revoked project without implicitly following it', async () => {
+  const {request, cache, counters} = github()
+  const history: SessionState[] = []
+  const session = new PagesSession('demo', state => history.push(state), cache, request)
+  const current = () => history.at(-1)!
+  await session.connect()
+  await session.watch(current().repositories.map(row => row.project!))
+  counters.status = 403
+  await session.refresh()
+  assert.equal(current().watched.length, 1)
+  counters.status = 200
+  await session.discover()
+  assert.equal(current().repositories.filter(row => row.project).length, 2)
+  assert.equal(current().watched.length, 1)
+  await session.watch(current().repositories.map(row => row.project!))
+  assert.equal(current().result!.coverage.fresh, 2)
+})
