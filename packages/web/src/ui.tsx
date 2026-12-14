@@ -11,6 +11,11 @@ const paths = {
   next: 'm9 6 6 6-6 6',
   search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6',
   filters: 'M3 6h18M6 12h12M9 18h6',
+  list: 'M9 6h12M9 12h12M9 18h12M3 5l1 1 2-2M3 11l1 1 2-2M3 17l1 1 2-2',
+  chart: 'M4 20V10h3v10zM11 20V4h3v16zM18 20v-7h3v7z',
+  book: 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5Q17 3 12 6v14',
+  flag: 'M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0',
+  cycle: 'M21 12a9 9 0 1 1-9-9h4m-3-3 3 3-3 3M12 8v5l3 2',
 }
 export function Icon({name}: {name: keyof typeof paths}) {
   return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"
@@ -42,8 +47,32 @@ export function label(value: string) {
   return Object.hasOwn(labels, value) ? labels[value] : value
 }
 
+// Distinct silhouettes keep the workflow legible without relying on colour.
+const circle = 'M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Z'
+const check = circle + 'M7.5 12l3 3 6-6'
+const symbols = new Map([
+  ['draft', 'M5 16 17 4l3 3L8 19l-5 2zM14 7l3 3'],
+  ['planned', circle],
+  ['active', circle + 'M12 6v6l4 2'],
+  ['review', 'M2 12Q12-3 22 12 12 27 2 12ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z'],
+  ['ready', 'M3 12 21 4l-7 17-3-7zM11 14 21 4'],
+  ['paused', circle + 'M9 8v8m6-8v8'],
+  ['blocked', 'M8 2h8l6 6v8l-6 6H8l-6-6V8zM12 7v6m0 4v.1'],
+  ['closed', check], ['done', check], ['completed', check], ['delivered', check],
+  ['valid', check], ['available', check], ['fresh', check],
+  ['cancelled', circle + 'M9 9l6 6m0-6-6 6'],
+  ['carry-forward', 'M3 12h17m-7-7 7 7-7 7'],
+  ['backlog', 'M9 5 3 11l6 6M3 11h11a6 6 0 0 1 6 6v2'],
+])
+
 export function Status({value}: {value: string}) {
-  return <span class="status" data-state={value}>{label(value)}</span>
+  return <span class="status" data-state={value}>
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24"
+      fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d={symbols.get(value) ?? circle + 'M12 11v5m0-9v.1'}/>
+    </svg>
+    {label(value)}
+  </span>
 }
 
 export function Notice({children}: {children: ComponentChildren}) {

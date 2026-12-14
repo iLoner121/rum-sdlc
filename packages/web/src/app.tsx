@@ -34,8 +34,8 @@ function Directory({projects, route, projectInfo, projectSearchText, localInfo}:
   const selected = local.filter(p => [p.project.name, p.source.locator, projectSearchText?.(p)]
     .some(text => text?.toLowerCase().includes(query)))
   return <section class="card directory">
-    <div class="spread">
-      <h2>工程目录 <span class="count">{selected.length}</span></h2>
+    <div class="spread panel-heading">
+      <h2><Icon name="folder"/>工程目录 <span class="count">{selected.length}</span></h2>
       <Search route={route} placeholder="搜索项目或路径"/>
     </div>
     {localInfo}
@@ -113,26 +113,26 @@ export function App(props: AppProps) {
     }
     if (!route.locator) return <Board projects={projects} route={route} projectInfo={projectInfo}/>
     if (!project) return <Notice>当前来源无法定位此项目。<a href="#/board">返回项目看板</a></Notice>
-    return <>
-      <ProjectNavigation route={route} project={project}/>
-      <ProjectPage key={projectURL(project) + project.revision + route.page} project={project} route={route}/>
-    </>
+    return <ProjectPage key={projectURL(project) + project.revision + route.page} project={project} route={route}/>
   }
   return <>
     <Workspace mode={mode} route={route} account={props.account}/>
     <main class="wrap stack" data-page={route.page} tabIndex={-1}>
-      {!connecting && <div class="spread page-heading">
-        <div class="row">
-          <h1>{project?.project.name ?? title}</h1>
-          {project && <small class="origin">{label(project.source.origin)}</small>}
+      {!connecting && <header class="page-heading">
+        <div class="spread">
+          <div class="row">
+            <h1>{project?.project.name ?? title}</h1>
+            {project && <small class="origin">{label(project.source.origin)}</small>}
+          </div>
+          <div class="row tools">
+            {result && !directory && route.page === 'board' && result.coverage.fresh === result.coverage.total &&
+              <SourceSyncBanner result={result}/>}
+            {(!!result || !!props.account) &&
+              <button disabled={loading} onClick={props.onRefresh}><Icon name="refresh"/>刷新</button>}
+          </div>
         </div>
-        <div class="row tools">
-          {result && !directory && route.page === 'board' && result.coverage.fresh === result.coverage.total &&
-            <SourceSyncBanner result={result}/>}
-          {(!!result || !!props.account) &&
-            <button disabled={loading} onClick={props.onRefresh}><Icon name="refresh"/>刷新</button>}
-        </div>
-      </div>}
+        {project && <ProjectNavigation route={route} project={project}/>}
+      </header>}
       {error && <Notice>{error}</Notice>}
       {loading && <p role="status" class="muted">正在读取项目…</p>}
       {result && !directory && result.coverage.fresh !== result.coverage.total && <SourceSyncBanner result={result}/>}

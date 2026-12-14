@@ -104,7 +104,7 @@ function QueueTabs({route, status, rows}: {route: Route; status: string; rows: T
     {Object.entries({[focus]: '待跟进', active: '进行中', review: '待评审', blocked: '受阻'}).map(([key, name]) =>
       <a key={key} href={withQuery(route, {status: key, offset: undefined})}
         aria-current={status === key ? 'page' : undefined}>
-        {name}{key !== focus && <span class="count">{rows.filter(row => row.status === key).length}</span>}
+        {name}{key !== focus && <span class="count" data-state={key}>{rows.filter(row => row.status === key).length}</span>}
       </a>
     )}
   </nav>
@@ -163,8 +163,8 @@ export function TopicExplorer({route, projects, project}: {
   const advanced = !!(filter.priority || filter.line_id || filter.milestone_id ||
     (!project && ![focus, 'active', 'review', 'blocked'].includes(status)))
   return <section class="card stack explorer">
-    <div class="spread">
-      <h2>{!project ? '工作队列' : isPool ? '候选队列' : historical ? '本轮冻结结果' : '需求列表'}
+    <div class="spread panel-heading">
+      <h2><Icon name="list"/>{!project ? '工作队列' : isPool ? '候选队列' : historical ? '本轮冻结结果' : '需求列表'}
         <span class="count">{rows.length}</span>
       </h2>
       <Search route={route} placeholder="搜索编号或名称"/>

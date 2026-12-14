@@ -6,7 +6,7 @@ import { MemoryProvider, RumClient, type ProjectView, type SnapshotBundle } from
 import { App, type AppProps } from '../src/app.js'
 import { Markdown } from '../src/document.js'
 import { locate, parseRoute, projectURL, returnURL, withQuery } from '../src/router.js'
-import { CollapsibleContent, isOverflowing } from '../src/ui.js'
+import { CollapsibleContent, isOverflowing, states, Status } from '../src/ui.js'
 
 const {bundle, draft}: {bundle: SnapshotBundle; draft: SnapshotBundle} =
   JSON.parse(execFileSync('go', ['run', './golden'], {cwd: new URL('../../sdk/', import.meta.url), encoding: 'utf8'}))
@@ -35,6 +35,31 @@ function assertDocumentFirst(page: string) {
   assert.ok(document >= 0, 'missing description')
   assert.ok(page.indexOf('class="topic-list"') > document, 'the first topic preview must follow the description')
 }
+
+test('lifecycle badges pair each Chinese label with a distinct decorative icon', () => {
+  const icons = new Set<string>()
+  for (const [value, title] of Object.entries({...states, draft: '草案'})) {
+    const badge = renderToString(<Status value={value}/>)
+    assert.ok(badge.startsWith(`<span class="status" data-state="${value}">`) && badge.endsWith('</span>'), value)
+    assert.match(title, /\p{Script=Han}/u)
+    assert.equal(badge.replace(/<[^>]+>/g, '').trim(), title)
+    const icon = badge.match(/<svg\b[^>]* aria-hidden="true"[^>]*>(.*?)<\/svg>/s)?.[1]
+    assert.ok(icon, `missing decorative icon for ${value}`)
+    assert.ok(!icons.has(icon), `duplicate icon for ${value}`)
+    icons.add(icon)
+  }
+})
+
+test('the board and overview mark both active plans independently of topic statuses', async () => {
+  const board = html('#/board', {result: await client.load([one.source])})
+  const overview = html(projectURL(one))
+  const timeline = board.match(/<aside\b.*?<\/aside>/s)?.[0]
+  const plans = overview.match(/aria-label="当前计划".*?(?=class="topic-list")/s)?.[0]
+  for (const section of [timeline, plans]) {
+    assert.ok(section)
+    assert.ok((section.match(/class="status" data-state="active"/g)?.length ?? 0) >= 2)
+  }
+})
 
 test('partial board identifies stale and missing sources without inventing zeroes', () => {
   const board = html('#/board')
@@ -82,6 +107,7 @@ test('legacy local routes use Project ID, modern routes require a complete sourc
     localInfo: '离线读取', projectSearchText: () => '/projects/node'})
   assert.match(localPage, /离线读取/)
   assert.match(localPage, /registered/)
+  assert.doesNotMatch(localPage, /class="distribution"/)
 })
 
 test('milestone and overview previews retain scope and direct detail links', () => {
@@ -93,6 +119,7 @@ test('milestone and overview previews retain scope and direct detail links', () 
   for (const {id} of one.milestones) {
     const page = html(projectURL(one, 'milestones', {selected: id}))
     assertDocumentFirst(page)
+    assert.match(page, /class="distribution"/)
     assert.deepEqual(ids(page), one.members(id).slice(0, 6).map(t => t.id))
     assert.ok(hrefs(page).includes(projectURL(one, 'topics', {scope: 'all', milestone_id: id})))
   }
@@ -107,6 +134,7 @@ test('draft, active and closed previews follow distinct Go projections', () => {
   assertDocumentFirst(active)
   assert.match(active, /当前排队/)
   assert.match(active, /本轮已结束/)
+  assert.match(active, /class="distribution"/)
   assert.match(active, /<progress/)
   assert.deepEqual(ids(active), one.iteration('ITER-002').rows.map(row => row.id))
   const closed = html(projectURL(one, 'iterations', {selected: 'ITER-001'}))
@@ -115,6 +143,9 @@ test('draft, active and closed previews follow distinct Go projections', () => {
   assert.match(closed, /Backlog/)
   assert.match(closed, /退回需求池/)
   assert.doesNotMatch(closed, /data-priority="P0"/)
+  // T1 is active today, but the closed round must show its backlog result.
+  assert.match(closed, /data-state="backlog"/)
+  assert.doesNotMatch(closed.slice(closed.indexOf('class="document"')), /data-state="active"/)
   assert.deepEqual(ids(closed), one.iteration('ITER-001').rows.map(row => row.id))
   const frozen = topicLinks(closed).find(route => route.topicId === one.topic('T1')!.id)!
   assert.equal(frozen.query.get('history_workset'), 'ITER-001')
@@ -126,6 +157,21 @@ test('draft, active and closed previews follow distinct Go projections', () => {
   assert.match(list, /冻结结果/)
   assert.doesNotMatch(list, /全部优先级/)
   assert.deepEqual(ids(list), one.iteration('ITER-001').rows.map(row => row.id))
+})
+
+test('plan summaries count all members and preserve the outcome of a closed round', () => {
+  const milestone = html(projectURL(one, 'milestones', {selected: 'M0'}))
+  assert.match(milestone, /需求已关闭 1 \/ 4/)
+  for (const state of ['待开始', '进行中', '待评审', '已关闭']) assert.ok(milestone.includes(state + ' 1'))
+  const active = html(projectURL(one, 'iterations', {selected: 'ITER-002'}))
+  assert.match(active, /当前排队 3 项/)
+  assert.match(active, /本轮已结束 1 \/ 4/)
+  const draft = html(projectURL(two, 'iterations', {selected: 'ITER-002'}))
+  assert.match(draft, /草案提议 · 4 项/)
+  assert.doesNotMatch(draft, /class="distribution"/)
+  const frozen = html(projectURL(one, 'iterations', {selected: 'ITER-001'}))
+  assert.match(frozen, /本轮冻结结果 · 2 项/)
+  assert.ok(frozen.includes('已取消 1') && frozen.includes('退回需求池 1'))
 })
 
 test('queue order, priority filters, removed participation and invalid filter recovery', () => {
