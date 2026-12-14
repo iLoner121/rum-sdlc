@@ -25,6 +25,8 @@ TASK_CONTEXT 记录目标、各正文入口、当前有效结论、活动指针�
 
 ## 文档逐步准备
 
+所有项目文档默认存放在 meta/ 管理库，包括需求、设计、架构、接口契约、长期决策、验收和交接。只有用户明确要求某份文档随代码交付时，才在 code/ 或实际绑定的代码仓库中创建、更新该文档。
+
 TASK_CONTEXT.md 和 Task 活动文档仅用于 Topic。Iteration、Milestone 各维护一份 DESCRIPTION.md，简要记录目标、范围及重要决策、复核与结束纪要；不套用 Topic 上下文模板，不另建 Task、PRD、设计或验收文档。具体需求、实施方案与验证证据引用相关 Topic。成员、状态、排序和进度以系统查询为准，不在正文重复维护台账。
 
 以下文档表仅适用于 Topic：
@@ -57,7 +59,7 @@ TASK_CONTEXT.md 和 Task 活动文档仅用于 Topic。Iteration、Milestone 各
 
 以下 Git 规则适用于 Git 项目。非 Git 本地代码按实际内容、测试和交付证据推进，不调用要求 --repo 的工具；没有 Git 不等于没有代码。纯业务/真实无代码成果不虚构分支或 SHA。
 
-- 代码现场创建/恢复、绑定、换 Line、证据：读 [git-integration.md](references/git-integration.md)。普通串行可复用，需要并行或隔离脏现场才增工作树，Task 不另建分支。
+- 代码现场创建/恢复、绑定、换 Line、证据：读 [git-integration.md](references/git-integration.md)。默认在主工作目录切换到该 Topic 的开发分支。只有本轮明确要求同时执行多个 Topic，或主工作目录已被明确指定给另一个 Topic，才考虑为当前 Topic 使用独立 worktree。主目录有未提交改动、旧绑定或其他切换障碍时，先核对并保留现场；无法安全切换时暂停该代码动作。 Task 不另建分支。
 - 具体 commit/merge/amend/rebase/push/清理：先读 [git-safety.md](references/git-safety.md)、[git-conventions.md](references/git-conventions.md)。展示准确结果与消息，取得/沿用本次明确批准，preflight/postcheck 不代替批准，不绕过 hook/签名。
 - 代码交付先整合并在目标验证，适配器覆盖完整时再 closure-plan → integration-apply，同时携带平台令牌与现场令牌；所有 integration-apply（含 Line 配置/状态、迁移、验证、摘要纠错）均使用双令牌；这是关闭记录预检，不是线上回归或新增审批。否则按 git-fallback.md 补证并正常系统预检/写入；真实无代码成果用 no_code。目标变化先暂停、刷新同 Line context，再做受影响验证及接受。
 

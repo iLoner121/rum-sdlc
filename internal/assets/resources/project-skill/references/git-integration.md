@@ -12,7 +12,7 @@ python3 -B <工程>/.agents/skills/rum-project/scripts/git_adapter.py bind --rep
 
 未绑定时明确返回规划/整合模式和 binding_required，不按 Topic ID 的分支命名猜测。agent 根据实际任务核对后显式 bind；不重命名现有分支。新建 Topic 分支优先沿用代码项目约定；省略 --branch 时仅在确认首次代码且没有已记录分支时建议 <type>/<Topic短编号>-<slug>，如 feat/T42-cache-timeout。feat/fix/docs/refactor/chore 保留常规含义，spike 的默认前缀为 chore。显式 --branch 允许用户自定义、带其他 Topic 编号或完全不带编号；只检查合法 Git 名称，不以名称推导归属。已登记分支优先恢复；建议名称已存在时拒绝自动接管，先核对后显式选择。开始会话从系统重读当前 Topic/关系，不依赖旧本地记录。
 
-同一代码树/Git 现场保持一个写入者；不同 Topic 真并行、保留脏现场或紧急插入才增加工作树，普通串行复用。暂停保留代码目录与恢复说明；不愿提交保留脏树，不自动 stash。工作流暂停/切换不保存代码，也不切分支。跨设备代码写入仍需明确交接，绑定不是跨设备独占锁。
+同一代码树/Git 现场保持一个写入者。默认在主工作目录切换到该 Topic 的开发分支。只有本轮明确要求同时执行多个 Topic，或主工作目录已被明确指定给另一个 Topic，才考虑为当前 Topic 使用独立 worktree。主目录有未提交改动、旧绑定或其他切换障碍时，先核对并保留现场；无法安全切换时暂停该代码动作。 在主目录核实实际分支和起点，通过 Git 创建或切换分支，再显式 bind；add 用于创建独立 worktree。暂停保留代码目录与恢复说明；不愿提交保留脏树，不自动 stash。工作流暂停/切换不保存代码，也不切分支。跨设备代码写入仍需明确交接，绑定不是跨设备独占锁。
 
 add/adopt/remove/bind/unbind 先 dry-run，再使用返回令牌执行同一请求。add 的 --store/--path 必填，选择 --topic、--line 或明确 --branch。新的 Topic 分支同时提供 --first-code 和 --code-history-check，--branch 用于覆盖默认建议；这些文字必须对应实际核对，不是放行开关。
 
@@ -72,7 +72,7 @@ python3 -B <工程>/.agents/skills/rum-project/scripts/git_adapter.py check --re
 
 ### 并行、恢复与归档
 
-1. 日常串行开发复用主工作区。Topic 真正并行或需要暂时保留未完成改动时，再使用独立工作树。用 `list --repo <代码树> --store <目录>` 查看项目当前现场。每行包含 `primary`、实际路径、分支和 `dirty`，经过校验的绑定会显示 `topic`（编号、名称、状态）、`line_id` 和 `target_branch`。只有当分支对应唯一已配置的 Line 时，未绑定工作树才显示该 Line。没有 Store 时仍可查看 Git 现场和本地绑定。
+1. 按本页的主目录优先规则选择现场。用 `list --repo <代码树> --store <目录>` 查看项目当前现场。每行包含 `primary`、实际路径、分支和 `dirty`，经过校验的绑定会显示 `topic`（编号、名称、状态）、`line_id` 和 `target_branch`。只有当分支对应唯一已配置的 Line 时，未绑定工作树才显示该 Line。没有 Store 时仍可查看 Git 现场和本地绑定。
 2. 暂停时保留原工作树，在 Topic 上下文记录工作树路径、完成位置、下一步与必要的环境说明。继续时从列表按 Topic 找到原来路径，用 `current --repo <原路径> --store <目录>` 核对绑定、实际分支和目标。有多个候选时先核对并选定路径。
 3. 交付后在 Topic 归档中保留验收、交付目标和可达的成果引用。取消或替代时记录原因和成果去向。逐棵处理目录，确认已保留需要的文件与提交、没有进程或共享资源仍在使用，再对该路径和预期 HEAD 运行 `remove --dry-run` 并按批准应用。移除保留分支和管理记录。多个 Topic 可以逐个交到同一开发线并各自收尾，开发线再按自己的规则汇入主线。
 

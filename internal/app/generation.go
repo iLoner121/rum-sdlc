@@ -109,7 +109,7 @@ func desiredResources(root, id, home, name string) map[string][]byte {
 		"\n" +
 		"- TASK_CONTEXT.md 和 Task 活动文档仅用于 Topic。Milestone、Iteration 各维护一份 DESCRIPTION.md，不套用执行上下文或另建任务、设计、验收文档。\n" +
 		"- Topic 开题按 skill 的 context 模板准备上下文；PRD.md、DESIGN.md、acceptance.md 按需求、设计和验收准则逐步建立，不批量生成空文件。独立正文建立后，上下文只留摘要和链接。\n" +
-		"- 产品当前架构、接口契约及长期技术决策随代码维护，位置与准则见 skill 的 references/design.md；本次拟议方案和执行过程保留在 Topic/Task。\n" +
+		"- 所有项目文档默认存放在 meta/ 管理库，包括需求、设计、架构、接口契约、长期决策、验收和交接。只有用户明确要求某份文档随代码交付时，才在 code/ 或实际绑定的代码仓库中创建、更新该文档。 项目级正文位置见 skill 的 references/design.md，本次拟议方案和执行过程保留在 Topic/Task。\n" +
 		"- 正文记录目标、理由和证据；实体身份、状态、归属、成员、排序和历史以系统查询为准，不维护第二份可编辑台账。重要决定保留来源和日期，具体内容只维护一处并引用。\n" +
 		"\n" +
 		"## 数据保护与执行边界\n" +
@@ -121,6 +121,7 @@ func desiredResources(root, id, home, name string) map[string][]byte {
 		"## 代码与 Git\n" +
 		"\n" +
 		"- 代码获取、现场核验及 Git 操作由 agent 按项目 skill 执行。本体不检查本地代码；远端事实仅按用户明确请求查询，不自动改变流程状态。\n" +
+		"- 默认在主工作目录切换到该 Topic 的开发分支。只有本轮明确要求同时执行多个 Topic，或主工作目录已被明确指定给另一个 Topic，才考虑为当前 Topic 使用独立 worktree。主目录有未提交改动、旧绑定或其他切换障碍时，先核对并保留现场；无法安全切换时暂停该代码动作。\n" +
 		"- Git 操作前运行 repo_check.py inspect；检查不完整时按 skill 的 references/git-fallback.md 补证，关键事实未知时停止对应动作。\n" +
 		"- 提交前核对实际分支、差异、有效 author/committer、消息、验证和目标，按 Git 准则落实用户授权，不绕过 hook 或签名。保留未提交现场，不自动 stash/reset/force/prune 或删除成果。\n"
 	result["AGENTS.md"] = []byte(entry)

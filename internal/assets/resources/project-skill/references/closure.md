@@ -2,7 +2,7 @@
 
 Topic 结束前核对当前系统关联与实际代码目标；Mainline/开发线/维护线交付范围分别报告。delivered 和 research-complete 都须用户接受后 ready、实际交付及验证完成；Git 代码交付还须实际整合完成；research-complete 仅限 spike，原型保留/丢弃有明确决定。cancelled/superseded 须用户决定、已有成果与代码处置，替代有不同后继。
 
-Task planned/active/blocked 先解决或真实转出；deferred/cancelled 不能隐藏仍承诺的结果。测试 Task done 可报告失败，必需失败或未知未解决不能视为交付通过。按 verification.md 检查验收映射和最新目标，按 design.md 检查架构/契约/相关主题冲突；实现知识更新到代码仓库相应版本的长期文档。
+Task planned/active/blocked 先解决或真实转出；deferred/cancelled 不能隐藏仍承诺的结果。测试 Task done 可报告失败，必需失败或未知未解决不能视为交付通过。按 verification.md 检查验收映射和最新目标，按 design.md 检查架构/契约/相关主题冲突；实现知识更新到 meta 中的长期文档，引用对应交付版本或提交。
 
 `delivered` 关闭前核对 Topic 已绑定 planned 或 active 的 Milestone。缺失时通过 `relation.move` 绑定后重新预检。代码交付在实际整合前核对这项归属。Topic 可以直接从 Pool 交付，也可以从 Iteration 交付。
 
