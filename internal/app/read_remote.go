@@ -7,32 +7,34 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"rumsdlc/internal/fsutil"
 	"rumsdlc/internal/jsonvalue"
 	"rumsdlc/internal/process"
-	"rumsdlc/internal/store"
 	"strings"
 	"time"
 )
 
-// ReadRemoteProjects discovers metadata using GET requests and an existing
-// credential. It deliberately bypasses Device.Call, its leases and registry CAS.
-func (r *Reader) ReadRemoteProjects(ctx context.Context) (view View, err error) {
-	defer guard(&err)
+type remoteSession struct {
+	hub         Hub
+	db, account Object
+}
+
+// Resolve credentials once per request. Discovery, snapshot and document
+// access all enforce the same selected account and never use Git helpers.
+func (r *Reader) remoteSession(ctx context.Context) (*remoteSession, error) {
 	if ctx.Err() != nil {
-		return View{}, discoveryError(ctx, ctx.Err())
+		return nil, discoveryError(ctx, ctx.Err())
 	}
 	db, err := r.ReadRegistry()
 	if err != nil {
-		return View{}, err
+		return nil, err
 	}
 	policy, ok := db["meta_auth"].(Object)
 	if !ok {
-		return View{}, NewReadError("identity-invalid", "设备管理账号策略无效")
+		return nil, NewReadError("identity-invalid", "设备管理账号策略无效")
 	}
 	if e := attempt(func() { validateAuth(policy) }); e != nil {
-		return View{}, NewReadError("identity-invalid", "设备管理账号策略无效")
+		return nil, NewReadError("identity-invalid", "设备管理账号策略无效")
 	}
 	login := str(policy["login"])
 	hub := r.RemoteHub
@@ -40,7 +42,7 @@ func (r *Reader) ReadRemoteProjects(ctx context.Context) (view View, err error) 
 	if hub == nil {
 		token, source, e := readDiscoveryCredential(ctx, login)
 		if e != nil {
-			return View{}, e
+			return nil, e
 		}
 		g := NewGitHub()
 		g.Account, g.readToken = login, token
@@ -50,17 +52,30 @@ func (r *Reader) ReadRemoteProjects(ctx context.Context) (view View, err error) 
 	}
 	identity, e := hub.User(ctx)
 	if e != nil {
-		return View{}, discoveryError(ctx, e)
+		return nil, discoveryError(ctx, e)
 	}
 	if ctx.Err() != nil {
-		return View{}, discoveryError(ctx, ctx.Err())
+		return nil, discoveryError(ctx, ctx.Err())
 	}
 	if str(identity["login"]) == "" || idString(identity["id"]) == "" {
-		return View{}, NewReadError("authentication", "GitHub 未返回可确认的账号身份")
+		return nil, NewReadError("authentication", "GitHub 未返回可确认的账号身份")
 	}
 	if login != "" && !strings.EqualFold(login, str(identity["login"])) {
-		return View{}, NewReadError("account-changed", "当前凭据账号与设备管理账号不一致；请通过已有 CLI 核对")
+		return nil, NewReadError("account-changed", "当前凭据账号与设备管理账号不一致；请通过已有 CLI 核对")
 	}
+	account := Object{"id": identity["id"], "login": identity["login"], "credential_source": credentialSource}
+	return &remoteSession{hub: hub, db: db, account: account}, nil
+}
+
+// ReadRemoteProjects discovers metadata using GET requests and an existing
+// credential. It deliberately bypasses Device.Call, its leases and registry CAS.
+func (r *Reader) ReadRemoteProjects(ctx context.Context) (view View, err error) {
+	defer guard(&err)
+	session, err := r.remoteSession(ctx)
+	if err != nil {
+		return View{}, err
+	}
+	hub := session.hub
 	repositories, e := hub.Repositories(ctx)
 	if e != nil {
 		return View{}, discoveryError(ctx, e)
@@ -91,7 +106,7 @@ func (r *Reader) ReadRemoteProjects(ctx context.Context) (view View, err error) 
 			continue
 		}
 		row["url"] = "https://github.com/" + name
-		manifest, e := hub.Manifest(ctx, name, branch)
+		manifest, remoteConfig, e := discoverProject(ctx, hub, name, branch)
 		if e != nil {
 			if ctx.Err() != nil {
 				return View{}, discoveryError(ctx, ctx.Err())
@@ -106,27 +121,21 @@ func (r *Reader) ReadRemoteProjects(ctx context.Context) (view View, err error) 
 			}
 			continue
 		}
-		if e := attempt(func() { validateManifestIdentity(manifest) }); e != nil {
-			row["manifest_status"], row["error"] = "invalid", Object{"code": "identity-invalid", "message": "项目身份文件格式无效"}
-			continue
-		}
 		verified++
 		row["manifest_status"], row["project_id"], row["genesis"] = "valid", manifest["project_id"], manifest["genesis"]
 		if truth(manifest["name"]) {
 			row["display_name"] = manifest["name"]
 		}
-		if configReader, ok := hub.(remoteConfigReader); ok {
-			if cfg, e := configReader.ProjectConfig(ctx, name, branch); e == nil {
-				row["code"] = remoteCode(cfg, "remote-project-config", readAt)
-				if !truth(manifest["name"]) && truth(cfg["name"]) {
-					row["display_name"] = cfg["name"]
-				}
+		if remoteConfig != nil {
+			row["code"] = remoteCode(remoteConfig, "remote-project-config", readAt)
+			if !truth(manifest["name"]) && truth(remoteConfig["name"]) {
+				row["display_name"] = remoteConfig["name"]
 			}
 		}
 		if ctx.Err() != nil {
 			return View{}, discoveryError(ctx, ctx.Err())
 		}
-		local, cfg := matchRemoteLocal(db, repo, manifest)
+		local, cfg := matchRemoteLocal(session.db, repo, manifest, nil)
 		row["local"] = local
 		if local["status"] == "available" && cfg != nil {
 			row["code"] = remoteCode(cfg, "local-project-config", readAt)
@@ -135,9 +144,34 @@ func (r *Reader) ReadRemoteProjects(ctx context.Context) (view View, err error) 
 			}
 		}
 	}
-	data := Object{"account": Object{"id": identity["id"], "login": identity["login"], "credential_source": credentialSource},
+	data := Object{"account": session.account,
 		"scope": "当前凭据有权访问、名称以 RumSDLC_ 开头的管理仓库", "rows": rows, "total": len(rows), "verified_total": verified}
 	return NewView("", nil, "remote-discovery", data), nil
+}
+
+// A slow repository must not consume the deadline for the whole list.
+// The display configuration is optional, but shares the same request budget.
+func discoverProject(ctx context.Context, hub Hub, name, branch string) (Object, Object, error) {
+	budget := 8 * time.Second
+	if deadline, ok := ctx.Deadline(); ok {
+		budget = min(budget, time.Until(deadline)/2)
+	}
+	request, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	manifest, err := hub.Manifest(request, name, branch)
+	var config Object
+	if err == nil && request.Err() == nil {
+		if err = attempt(func() { validateManifestIdentity(manifest) }); err != nil {
+			return nil, nil, &ManifestReadError{Kind: "invalid", Cause: err}
+		}
+		if reader, ok := hub.(remoteConfigReader); ok {
+			config, _ = reader.ProjectConfig(request, name, branch)
+		}
+	}
+	if request.Err() != nil {
+		return nil, nil, NewReadError("network", "读取该仓库超时，请稍后重试")
+	}
+	return manifest, config, err
 }
 
 // No credential helper is invoked: arbitrary helpers can refresh and persist
@@ -203,7 +237,7 @@ func remoteCode(cfg Object, source, at string) Object {
 	return Object{"association": association, "availability": "unknown", "source": source, "read_at": at}
 }
 
-func matchRemoteLocal(db, repo, manifest Object) (result, cfg Object) {
+func matchRemoteLocal(db, repo, manifest, remoteState Object) (result, cfg Object) {
 	result = Object{"status": "not-imported"}
 	for pid, candidate := range getObject(db, "projects") {
 		record, ok := candidate.(Object)
@@ -222,21 +256,17 @@ func matchRemoteLocal(db, repo, manifest Object) (result, cfg Object) {
 	if !ok {
 		return Object{"status": "identity-conflict", "reason": "本机登记格式无效"}, nil
 	}
-	root := str(record["path"])
-	if root == "" {
-		return Object{"status": "path-unavailable", "reason": "本机管理工程路径不可用"}, nil
-	}
-	s, e := store.New(root)
-	if e != nil {
-		return Object{"status": "path-unavailable", "reason": "本机管理工程路径不可读"}, nil
-	}
-	state, e := s.Read(false)
-	if e != nil {
+	project, err := registeredSnapshot(str(manifest["project_id"]), record)
+	if err != nil {
+		if re, ok := err.(*ReadError); ok && re.Code == "identity-invalid" {
+			return Object{"status": "identity-conflict", "reason": "本机项目身份文件或登记信息与本机数据不符"}, nil
+		}
 		return Object{"status": "path-unavailable", "reason": "本机管理工程数据不可读"}, nil
 	}
-	if e := attempt(func() { validateManifest(manifest, state) }); e != nil {
-		return Object{"status": "identity-conflict", "reason": "本机项目 ID 或 genesis 与远端不符"}, nil
+	if project.manifest["genesis"] != manifest["genesis"] {
+		return Object{"status": "identity-conflict", "reason": "本机项目 genesis 与远端不符"}, nil
 	}
+	state, s := project.state, project.store
 	boundID := ""
 	if remote, ok := record["remote"].(Object); ok {
 		boundID = idString(remote["id"])
@@ -253,17 +283,39 @@ func matchRemoteLocal(db, repo, manifest Object) (result, cfg Object) {
 		if meta["id"] != nil && idString(meta["id"]) != idString(repo["id"]) {
 			return Object{"status": "identity-conflict", "reason": "本机配置绑定另一管理仓库"}, nil
 		}
-		if boundID == "" && meta["id"] == nil && truth(meta["url"]) {
-			configured := strings.TrimSuffix(strings.TrimRight(str(meta["url"]), "/"), ".git")
-			if !strings.EqualFold(configured, "https://github.com/"+str(repo["full_name"])) {
-				return Object{"status": "identity-conflict", "reason": "本机配置的管理仓库地址与发现结果不符"}, nil
-			}
+		if boundID == "" {
+			boundID = idString(meta["id"])
 		}
 	}
-	return Object{"status": "available", "project_id": manifest["project_id"], "path": filepath.Clean(root)}, cfg
+	if boundID == "" {
+		return Object{"status": "identity-conflict", "reason": "缺少可核验的管理仓库编号"}, nil
+	}
+	result = Object{"status": "available", "project_id": manifest["project_id"], "path": s.Root, "revision": state["revision"]}
+	if remoteState != nil {
+		result["comparison"] = compareHistories(state, remoteState)
+	}
+	return result, cfg
+}
+
+func compareHistories(local, remote Object) string {
+	a, b := array(local["history"], "history"), array(remote["history"], "history")
+	n := min(len(a), len(b))
+	switch {
+	case !equal(a[:n], b[:n]):
+		return "diverged"
+	case len(a) > len(b):
+		return "local-ahead"
+	case len(a) < len(b):
+		return "remote-ahead"
+	default:
+		return "same"
+	}
 }
 
 func discoveryError(ctx context.Context, err error) error {
+	if err == nil {
+		return nil
+	}
 	code, message := "network", "GitHub 只读查询失败，请检查网络后重试"
 	var readErr *ReadError
 	if errors.As(err, &readErr) {

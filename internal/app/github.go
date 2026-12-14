@@ -115,6 +115,14 @@ func (g *GitHub) Token(ctx context.Context) (string, error) {
 	return "", fmt.Errorf("No usable GitHub credential for the selected account; configure a Git credential helper or an existing GitHub login")
 }
 func (g *GitHub) api(ctx context.Context, endpoint, method string, body any) (any, error) {
+	raw, err := g.request(ctx, endpoint, method, body, "application/vnd.github+json", 32*1024*1024)
+	if err != nil || len(bytes.TrimSpace(raw)) == 0 {
+		return nil, err
+	}
+	return jsonvalue.Decode(raw)
+}
+
+func (g *GitHub) request(ctx context.Context, endpoint, method string, body any, accept string, limit int64) ([]byte, error) {
 	token, e := g.Token(ctx)
 	if e != nil {
 		return nil, e
@@ -131,7 +139,7 @@ func (g *GitHub) api(ctx context.Context, endpoint, method string, body any) (an
 	if e != nil {
 		return nil, e
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("Accept", accept)
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("User-Agent", "RumSDLC/"+Version)
 	if body != nil {
@@ -141,6 +149,12 @@ func (g *GitHub) api(ctx context.Context, endpoint, method string, body any) (an
 	if client == nil {
 		client = NewGitHub().Client
 	}
+	if g.readToken != "" {
+		// A browse request must stay on the exact verified resource.
+		readonly := *client
+		readonly.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		client = &readonly
+	}
 	response, e := client.Do(req)
 	if e != nil {
 		return nil, fmt.Errorf("GitHub API request failed: %s %s", method, strings.Split(endpoint, "?")[0])
@@ -149,17 +163,14 @@ func (g *GitHub) api(ctx context.Context, endpoint, method string, body any) (an
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return nil, &githubStatusError{Code: response.StatusCode, Message: fmt.Sprintf("GitHub API request failed: %s %s (HTTP %d)", method, strings.Split(endpoint, "?")[0], response.StatusCode)}
 	}
-	raw, e := io.ReadAll(io.LimitReader(response.Body, 32*1024*1024+1))
+	raw, e := io.ReadAll(io.LimitReader(response.Body, limit+1))
 	if e != nil {
 		return nil, e
 	}
-	if len(raw) > 32*1024*1024 {
-		return nil, fmt.Errorf("GitHub response exceeds limit")
+	if int64(len(raw)) > limit {
+		return nil, NewReadError("too-large", "GitHub response exceeds limit")
 	}
-	if len(bytes.TrimSpace(raw)) == 0 {
-		return nil, nil
-	}
-	return jsonvalue.Decode(raw)
+	return raw, nil
 }
 func fullName(value string) error {
 	if !regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$`).MatchString(value) {
