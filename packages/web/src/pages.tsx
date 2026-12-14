@@ -9,7 +9,14 @@ import './styles.css'
 import './connection.css'
 
 const offline = new RumClient([])
-const cache = typeof indexedDB === 'undefined' ? new MemoryCache() : new IndexedCache()
+function browserCache() {
+  try {
+    // The property itself can throw when site storage is disabled.
+    if (globalThis.indexedDB) return new IndexedCache()
+  } catch { /* Use a session-only cache. */ }
+  return new MemoryCache()
+}
+const cache = browserCache()
 
 function Pages() {
   const [session, setSession] = useState<PagesSession>()

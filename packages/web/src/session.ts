@@ -1,4 +1,4 @@
-import { RumClient, type CacheAdapter, type MultiSourceResult, type ProjectView } from '@rumsdlc/sdk'
+import { RumClient, sourceCoverage, type CacheAdapter, type MultiSourceResult, type ProjectView } from '@rumsdlc/sdk'
 import { GitHubError, GitHubProvider, type Account, type GitHubOptions, type Repository, type WatchedProject } from '@rumsdlc/sdk/github'
 
 export interface SessionState {
@@ -65,8 +65,7 @@ export class PagesSession {
     const data = result.data.filter(project => !denied(project.source.locator))
     const sources = result.sources.map(row => denied(row.source.locator)
       ? { source: row.source, status: 'failed' as const, error: '仓库不可用' } : row)
-    const fresh = data.filter(row => row.status === 'fresh').length
-    return { data, sources, coverage: { total: sources.length, fresh, stale: data.length - fresh, failed: sources.length - data.length } }
+    return { data, sources, coverage: sourceCoverage(sources, result.coverage.total) }
   }
 
   private update(patch: Partial<SessionState>) {
@@ -117,11 +116,11 @@ export class PagesSession {
     return this.run(async () => {
       const started = this.generation
       const row = await this.source.inspect(locator)
-      if ((this.revoked.get(locator.toLowerCase()) ?? 0) > started) return
       if (!row.project) {
         this.update({ error: row.error ?? '没有找到有效的 RumSDLC 项目身份文件。' })
         return
       }
+      if ((this.revoked.get(locator.toLowerCase()) ?? 0) > started) return
       this.revoked.delete(locator.toLowerCase())
       this.update({ repositories: [...this.state.repositories, row] })
       await this.select([...this.state.watched.filter(item => item.locator.toLowerCase() !== locator.toLowerCase()), row.project])

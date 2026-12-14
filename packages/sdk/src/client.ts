@@ -6,6 +6,13 @@ import { parseSnapshot } from './query.js'
 
 type Result = MultiSourceResult<ProjectView[]>
 
+/** Unfinished sources count towards the total, never as failures or empty projects. */
+export function sourceCoverage(sources: SourceStatus[], total = sources.length) {
+  const coverage = { total, fresh: 0, stale: 0, failed: 0 }
+  for (const {status} of sources) coverage[status === 'stale-cache' ? 'stale' : status]++
+  return coverage
+}
+
 export class RumClient {
   private readonly providers = new Map<Origin, RepositoryProvider>()
 
@@ -48,11 +55,7 @@ export class RumClient {
     }))
     const data = rows.flatMap(row => row.project ? [row.project] : [])
     const sources = rows.map(row => row.info)
-    const fresh = data.filter(view => view.status === 'fresh').length
-    return {
-      data, sources,
-      coverage: { total: refs.length, fresh, stale: data.length - fresh, failed: refs.length - data.length },
-    }
+    return { data, sources, coverage: sourceCoverage(sources) }
   }
 
   async document(project: ProjectView, path: string): Promise<string | null> {

@@ -58,10 +58,12 @@ export class GitHubTransport {
     if (this.slots) this.slots--
     else await new Promise<void>(run => this.queue.push(run))
     const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), this.options.timeoutMs ?? 20_000)
-    const signal = AbortSignal.any([this.abort.signal, controller.signal])
+    const signal = controller.signal
+    const abort = () => controller.abort()
+    this.abort.signal.addEventListener('abort', abort, { once: true })
+    const timeout = setTimeout(abort, this.options.timeoutMs ?? 20_000)
     try {
-      signal.throwIfAborted()
+      if (this.abort.signal.aborted) throw new GitHubError('auth', '会话已结束')
       this.checkQuota()
       const token = (await this.options.getAccessToken()).trim()
       if (!token) throw new GitHubError('auth', '请提供只读 GitHub Token')
@@ -94,6 +96,7 @@ export class GitHubTransport {
       }
       throw new GitHubError('network', signal.aborted ? '读取超时或已取消' : 'GitHub 暂时无法连接')
     } finally {
+      this.abort.signal.removeEventListener('abort', abort)
       clearTimeout(timeout)
       controller.abort()
       const next = this.queue.shift()

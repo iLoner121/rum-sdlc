@@ -1,4 +1,4 @@
-import { isDocumentPath, parseManifest } from './index.js'
+import { isDocumentPath, parseConfig, parseManifest } from './index.js'
 import type { CacheAdapter, Manifest, ProjectSourceRef, ProjectView, RepositoryProvider, SnapshotBundle } from './index.js'
 import { MemoryCache } from './github/cache.js'
 import { GitHubError, GitHubTransport, type TransportOptions } from './github/http.js'
@@ -87,6 +87,8 @@ export class GitHubProvider implements RepositoryProvider {
   readonly origin = 'github' as const
   private readonly cache: CacheAdapter
   private readonly http: GitHubTransport
+  private readonly repositoryIds = new Map<string, number>()
+  private readonly loaded = new Set<string>()
   private readonly verified = new Map<string, Head>()
   private readonly generation = new Map<string, number>()
   private user?: Account
@@ -132,6 +134,8 @@ export class GitHubProvider implements RepositoryProvider {
     this.closed = true
     this.token = ''
     this.http.close()
+    this.repositoryIds.clear()
+    this.loaded.clear()
     this.verified.clear()
     if (this.user) await this.cache.clear(`github/${this.user.id}/`)
   }
@@ -157,6 +161,8 @@ export class GitHubProvider implements RepositoryProvider {
 
   private async forget(repo: string) {
     this.generation.set(repo, (this.generation.get(repo) ?? 0) + 1)
+    this.repositoryIds.delete(repo)
+    this.loaded.delete(repo)
     this.verified.delete(repo)
     await this.cache.clear(this.key(repo))
     if (!this.closed) await this.updateWatch(list => list.filter(item => repository(item.locator) !== repo))
@@ -199,8 +205,12 @@ export class GitHubProvider implements RepositoryProvider {
     return this.request(undefined, async () => {
       const names = new Set<string>()
       for (let page = 1; ; page++) {
-        const rows: { full_name: string; name: string }[] = await this.http.json('/user/repos?per_page=100&page=' + page)
-        for (const row of rows) if (row.name.startsWith('RumSDLC_')) names.add(row.full_name)
+        const rows: { full_name: string; name: string; id: number }[] = await this.http.json('/user/repos?per_page=100&page=' + page)
+        for (const row of rows) {
+          if (!row.name.startsWith('RumSDLC_')) continue
+          names.add(row.full_name)
+          if (Number.isSafeInteger(row.id)) this.repositoryIds.set(row.full_name.toLowerCase(), row.id)
+        }
         if (rows.length < 100) break
       }
       return Promise.all([...names].map(name => this.inspect(name)))
@@ -252,7 +262,7 @@ export class GitHubProvider implements RepositoryProvider {
 
   private canReuse(repo: string, ref: ProjectSourceRef, data: CachedProject) {
     const current = this.verified.get(repo)
-    return current && sameIdentity(current.manifest, data.manifest)
+    return this.loaded.has(repo) && current && sameIdentity(current.manifest, data.manifest)
       && (!ref.projectId || ref.projectId === data.manifest.project_id)
   }
 
@@ -283,12 +293,22 @@ export class GitHubProvider implements RepositoryProvider {
         }
         const [config, state] = await snapshotFiles(file(configFile, 'config'), file(stateFile, 'state'))
         check()
+        // Keep the same binding check as Go's ReadRemoteSnapshot. A manually
+        // added or restored repository may not have appeared in discovery.
+        const expected = parseConfig(config).repositories.meta.id
+        if (expected !== undefined) {
+          const actual = this.repositoryIds.get(repo) ?? (await this.http.json('/repos/' + repo)).id
+          if (actual !== expected) throw new GitHubError('identity', '管理仓库编号与项目配置不一致')
+          check()
+          this.repositoryIds.set(repo, expected)
+        }
         if (previous && previous.commit !== head.commit) await this.cache.clear(prefix + 'docs/')
         check()
         const data = { ...head, config, state, syncedAt: new Date().toISOString() }
         await this.save(prefix + 'snapshot', data)
         check()
         this.verified.set(repo, head)
+        this.loaded.add(repo)
         return bundle(data)
       } catch (e) {
         if (previous && this.canReuse(repo, ref, previous) && e instanceof GitHubError && ['network', 'rate'].includes(e.kind)) {

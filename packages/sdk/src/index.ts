@@ -1,5 +1,5 @@
 export * from './model.js'
-export { RumClient, MemoryProvider } from './client.js'
+export { RumClient, MemoryProvider, sourceCoverage } from './client.js'
 export { parseManifest, parseConfig } from './validate.js'
 export { parseSnapshot, filterTopics, aggregate } from './query.js'
 export { documentPath, resolveDocumentLink, isDocumentPath } from './documents.js'

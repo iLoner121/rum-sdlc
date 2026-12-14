@@ -53,6 +53,10 @@ test('manual repository input, persisted selection and invalid credentials', asy
   await first.connect()
   await first.add('bad/path/extra')
   assert.match(state.error!, /owner/)
+  counters.status = 403
+  await first.add('org/RumSDLC_b')
+  assert.match(state.error!, /权限/)
+  counters.status = 200
   await first.add('org/RumSDLC_b')
   assert.equal(state.watched.length, 1)
   const next = start()

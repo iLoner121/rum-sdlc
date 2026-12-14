@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { SnapshotBundle } from '@rumsdlc/sdk'
-import { IndexedCache } from '@rumsdlc/sdk/github'
+import { GitHubProvider, IndexedCache } from '@rumsdlc/sdk/github'
 import { doc, github, hash, refs, state } from './github-fixture.js'
 
 test('large raw snapshots, conditional refresh, per-blob changes and lazy documents', async t => {
@@ -107,7 +107,6 @@ test('IndexedDB account boundaries, revocation, logout and invalid sessions', as
 
 test('a permission failure takes precedence over a concurrent transient blob failure', async () => {
   const {request, cache} = github()
-  const {GitHubProvider} = await import('@rumsdlc/sdk/github')
   const provider = new GitHubProvider({
     cache, getAccessToken: () => 'demo',
     fetch: async (url, init) => {
@@ -138,4 +137,22 @@ test('a replaced repository cannot reuse cached state or managed documents', asy
   assert.equal((await provider.inspect(ref.locator)).status, 'invalid')
   assert.equal(await provider.cached(ref), undefined)
   await assert.rejects(provider.document(project, doc))
+})
+
+test('bound project metadata must match the visible repository number', async () => {
+  const {request} = github()
+  const provider = new GitHubProvider({
+    getAccessToken: () => 'demo',
+    fetch: async (url, init) => {
+      if (String(url).endsWith('/org/rumsdlc_a')) return Response.json({id: 123})
+      const response = await request(url, init)
+      if (!String(url).endsWith('/blobs/' + hash(5))) return response
+      const config = await response.json()
+      config.repositories.meta.id = 456
+      return Response.json(config)
+    },
+  })
+  await provider.connect()
+  await assert.rejects(provider.load(refs[0]), /仓库编号/)
+  assert.equal(await provider.cached(refs[0]), undefined)
 })
