@@ -154,3 +154,16 @@ test('managed document paths contain only canonical resources and safe relative 
     assert.equal(resolveDocumentLink(base, href), null, href)
   }
 })
+
+test('a transient orphan in participation history fails only its source', async () => {
+  const state = structuredClone(bundle.state)
+  const path = ['relations', 'workset', 'T-20261108-ffffffff']
+  const membership = { parent_id: 'ITER-002', topic_id: path[2], position: 10 }
+  state.history.at(-2).changes.push({path, before: null, after: membership})
+  state.history.at(-1).changes.push({path, before: membership, after: null})
+  const client = new RumClient([new MemoryProvider({bad: {...bundle, state}, healthy: bundle})])
+  const result = await client.load(['bad', 'healthy'].map(locator => ({...ref, locator})))
+  assert.deepEqual(result.coverage, {total: 2, fresh: 1, failed: 1, stale: 0})
+  assert.match(result.sources[0].error!, /history path/)
+  assert.ok(result.data[0].iteration('ITER-002', 'history').rows.length)
+})

@@ -219,7 +219,8 @@ async function checkHistory(state: State, genesis: string) {
       requireValid(Array.isArray(path) && path.every(text) && (
         (path.length === 1 && path[0] === 'project') ||
         (path.length === 2 && path[0] !== 'project' && Object.hasOwn(rules, path[0])) ||
-        (path.length === 3 && path[0] === 'relations' && ['line', 'milestone', 'workset'].includes(path[1]))), 'history path')
+        (path.length === 3 && path[0] === 'relations' && ['line', 'milestone', 'workset'].includes(path[1])
+          && Object.hasOwn(state.topics, path[2]))), 'history path')
       const key = JSON.stringify(path)
       requireValid(!seen.has(key) && (rows.get(key) ?? 'null') === canonical(before), 'history change')
       seen.add(key)
