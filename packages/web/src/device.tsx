@@ -86,32 +86,34 @@ const syncState = new Map([
 ])
 const codeState = {'directory-available': '目录可用', 'path-unavailable': '路径不可用', unconfigured: '未配置'}
 
-function LocalInfo({row}: {row: LocalProject}) {
+function LocalInfo({row, remote}: {row: LocalProject; remote?: ProjectView}) {
   const status = syncState.get(row.management_status) ?? (row.sync_enabled ? '待核实' : '未启用同步')
-  return <div>
-    <div class="row">
-      <small>管理库 · {status}</small>
-      <small>源码 · {codeState[row.code_status]}</small>
-      {row.last_sync && <small>上次同步 {new Date(row.last_sync).toLocaleString()}</small>}
-    </div>
-    <div class="row">
-      <small>{row.path}</small>
+  return <div class="directory-meta">
+    <small class="directory-path" title={row.path}>{row.path}</small>
+    <small>{status}</small>
+    <details class="directory-details">
+      <summary>路径与同步</summary>
       {row.path && <Copy label="复制工程路径" value={row.path}/>}
-    </div>
-    {row.code_paths.map(path => <div key={path} class="muted">代码目录 · {path}</div>)}
+      <small>源码 · {codeState[row.code_status]}</small>
+      {row.code_paths.map(path => <div key={path} class="muted">代码目录 · {path}</div>)}
+      {row.last_sync && <div class="muted">上次同步 {new Date(row.last_sync).toLocaleString()}</div>}
+      {remote && <a href={projectURL(remote)}>查看在线版本</a>}
+    </details>
   </div>
 }
 
-function Registry({rows}: {rows: LocalProject[]}) {
-  return <>
-    <p class="muted">已登记 {rows.length} 个项目 · 目录可用性不代表代码已通过验证。</p>
-    {rows.filter(row => !row.local_available).map(row =>
-      <Notice key={row.project_id}>
-        <strong>{row.name || row.project_id} · {label(row.error?.code ?? 'unavailable')}</strong>
-        <p>{row.error?.message}</p>
-        <LocalInfo row={row}/>
-      </Notice>)}
-  </>
+function Registry({rows, result}: Pick<DeviceState, 'rows' | 'result'>) {
+  const failures = new Map(result?.sources.filter(s => s.source.origin === 'local' && s.status === 'failed')
+    .map(s => [s.source.locator, s.error]))
+  return <>{rows.map(row => {
+    if (row.local_available && !failures.has(row.project_id)) return null
+    const message = row.error?.message || failures.get(row.project_id)
+    return <Notice key={row.project_id}>
+      <strong>{row.name || row.project_id} · {label(row.error?.code ?? 'unavailable')}</strong>
+      {message && <p>{message}</p>}
+      <LocalInfo row={row}/>
+    </Notice>
+  })}</>
 }
 
 const imports = {
@@ -124,8 +126,8 @@ const comparisons = {
 
 function Comparison({pair, project}: {pair: Pairing; project?: ProjectView}) {
   return <div class="row">
-    <strong>{imports[pair.status]}</strong>
-    {pair.comparison && <span>{comparisons[pair.comparison]}</span>}
+    <small>{imports[pair.status]}</small>
+    {pair.comparison && <small>{comparisons[pair.comparison]}</small>}
     {pair.revision != null && <small>本机 revision {pair.revision}</small>}
     {project && <small>在线 revision {project.revision}</small>}
     {pair.reason && <small>{pair.reason}</small>}
@@ -150,40 +152,39 @@ function OnlineProjects({session, state, initialHash}: ViewProps) {
   const sources = new Map(result?.sources.filter(s => s.source.origin === 'github').map(s => [s.source.locator, s]))
   const term = query.trim().toLowerCase()
   const rows = discovery?.rows.filter(row =>
-    [row.full_name, row.display_name, row.project_id].some(text => text?.toLowerCase().includes(term)))
-  return <section class="card stack">
+    [row.full_name, row.display_name, row.project_id, projects.get(row.full_name)?.project.name]
+      .some(text => text?.toLowerCase().includes(term)))
+  return <section class="card stack online">
     <div class="spread">
-      <h2>GitHub 管理仓库</h2>
+      <span class="muted">{discovery
+        ? '@' + discovery.account.login + ' · ' + discovery.rows.length + ' 个仓库'
+        : '使用本机 GitHub 账号只读浏览，不会导入或同步项目。'}</span>
       <button class={online ? '' : 'primary'} disabled={loading && !online} onClick={() => {
         void session.refresh(!online)
         if (online) location.hash = '/local'
       }}>
-        {online ? '仅浏览本机' : '加载在线项目'}
+        {online ? '返回本机项目' : '加载在线项目'}
       </button>
     </div>
-    <p class="muted">通过本机已有 GitHub 凭据读取可见的 RumSDLC_ 仓库。浏览不会导入项目或执行同步。</p>
     {discovery && <>
-      <div class="spread">
-        <strong>@{discovery.account.login} · {discovery.rows.length} 个仓库</strong>
-        <input type="search" aria-label="搜索在线仓库" placeholder="搜索在线仓库"
-          value={query} onInput={event => setQuery(event.currentTarget.value)}/>
-      </div>
-      {!rows?.length && <p>暂无匹配仓库</p>}
-      {rows?.map(row => {
+      <input type="search" aria-label="搜索在线仓库" placeholder="搜索项目或仓库"
+        value={query} onInput={event => setQuery(event.currentTarget.value)}/>
+      {!rows?.length && <p class="muted">{term ? '暂无匹配仓库' : '未发现可见的 RumSDLC_ 仓库'}</p>}
+      <ul class="online-directory">{rows?.map(row => {
         const project = projects.get(row.full_name)
         const source = sources.get(row.full_name)
         const pair = project ? session.local.remote.pairing(project) : row.ref && row.local
         const pending = row.ref && !source && loading
-        return <section key={row.full_name}>
+        return <li class="online-entry" key={row.full_name}>
           <div class="spread">
-            <h3>{project ? <a href={projectURL(project)}>{project.project.name} →</a> : row.display_name}</h3>
+            {project ? <a href={projectURL(project)}>{project.project.name}</a> : <span>{row.display_name || row.full_name}</span>}
             <Status value={row.manifest_status}/>
           </div>
-          <p class="muted">{row.full_name} · {row.branch} · {row.private ? '私有' : '公开'}{row.archived && ' · 已归档'}</p>
+          <small>{row.full_name}{row.branch && ' · ' + row.branch} · {row.private ? '私有' : '公开'}{row.archived && ' · 已归档'}</small>
           {pair && <Comparison pair={pair} project={project}/>}
-          {!project && <p role="status">{pending ? '读取中' : row.error?.message ?? source?.error ?? '快照不可用'}</p>}
-        </section>
-      })}
+          {!project && <div role="status">{pending ? '读取中' : row.error?.message ?? source?.error ?? '快照不可用'}</div>}
+        </li>
+      })}</ul>
     </>}
   </section>
 }
@@ -198,11 +199,7 @@ export function DevicePage({session, state, initialHash}: ViewProps) {
     if (project.source.origin === 'local') {
       const row = locals.get(project.source.projectId)
       const remote = paired.get(project.source.projectId)
-      return <>
-        {row && <LocalInfo row={row}/>}
-        {remote && remote.manifest.genesis === project.manifest.genesis &&
-          <a href={projectURL(remote)}>查看在线版本 · revision {remote.revision} →</a>}
-      </>
+      return row && <LocalInfo row={row} remote={remote?.manifest.genesis === project.manifest.genesis ? remote : undefined}/>
     }
     const pair = session.local.remote.pairing(project)
     const local = pair.status === 'available' && result?.data.find(p =>
@@ -218,9 +215,10 @@ export function DevicePage({session, state, initialHash}: ViewProps) {
   return <App mode="local" client={session.client} initialHash={initialHash}
     result={result} loading={state.loading} error={state.error}
     onRefresh={() => session.refresh(state.online)}
-    account={<small>{device ? 'RumSDLC ' + device.version + ' · Core ' + device.core_version : '本机只读服务'}
-      {device?.account?.login && ' · 设备 @' + device.account.login}</small>}
-    localInfo={<Registry rows={rows}/>}
+    account={<small title={device && 'RumSDLC ' + device.version + ' · Core ' + device.core_version}>
+      {device?.account?.login ? '@' + device.account.login : '本机'} · 只读
+    </small>}
+    localInfo={<Registry rows={rows} result={result}/>}
     sources={<OnlineProjects key={state.discovery?.account.id} session={session} state={state} initialHash={initialHash}/>}
     projectInfo={info} projectSearchText={p => {
       const row = locals.get(p.source.projectId)

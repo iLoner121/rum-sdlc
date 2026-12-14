@@ -30,6 +30,11 @@ function topicLinks(page: string) {
 function ids(page: string) {
   return topicLinks(page).map(r => r.topicId)
 }
+function assertDocumentFirst(page: string) {
+  const document = page.indexOf('class="document"')
+  assert.ok(document >= 0, 'missing description')
+  assert.ok(page.indexOf('class="topic-list"') > document, 'the first topic preview must follow the description')
+}
 
 test('partial board identifies stale and missing sources without inventing zeroes', () => {
   const board = html('#/board')
@@ -46,6 +51,19 @@ test('partial board identifies stale and missing sources without inventing zeroe
   assert.match(html('#/board', {result: undefined, sources: '输入凭据'}), /输入凭据/)
   assert.doesNotMatch(html('#/board', {result: undefined}), /进行中|跨项目需求/)
   assert.match(html('#/cloud', {sources: '仓库发现'}), /仓库发现/)
+})
+
+test('one board queue includes each topic once per source, even with identical project and topic IDs', async () => {
+  for (const board of [await client.load([one.source]), result]) {
+    const page = html('#/board?status=all', {result: board})
+    assert.equal(page.match(/class="topic-list"/g)?.length, 1)
+    const links = topicLinks(page)
+    assert.equal(links.length, board.data.flatMap(project => project.topics).length)
+    for (const project of board.data) {
+      const linked = links.filter(route => locate(board.data, route) === project)
+      assert.deepEqual(linked.map(route => route.topicId).sort(), project.topics.map(topic => topic.id).sort())
+    }
+  }
 })
 
 test('legacy local routes use Project ID, modern routes require a complete source identity', () => {
@@ -67,9 +85,14 @@ test('legacy local routes use Project ID, modern routes require a complete sourc
 })
 
 test('milestone and overview previews retain scope and direct detail links', () => {
-  assert.match(html(projectURL(one)), /当前迭代/)
+  const overview = html(projectURL(one))
+  assertDocumentFirst(overview)
+  assert.match(overview, /当前迭代/)
+  // T1 and T3 belong to both plans. T6 is only in the round and T7 only in the active milestone.
+  assert.deepEqual(ids(overview).sort(), ['T1', 'T3', 'T6', 'T7'].map(id => one.topic(id)!.id).sort())
   for (const {id} of one.milestones) {
     const page = html(projectURL(one, 'milestones', {selected: id}))
+    assertDocumentFirst(page)
     assert.deepEqual(ids(page), one.members(id).slice(0, 6).map(t => t.id))
     assert.ok(hrefs(page).includes(projectURL(one, 'topics', {scope: 'all', milestone_id: id})))
   }
@@ -77,16 +100,22 @@ test('milestone and overview previews retain scope and direct detail links', () 
 
 test('draft, active and closed previews follow distinct Go projections', () => {
   const proposed = html(projectURL(two, 'iterations', {selected: 'ITER-002'}))
+  assertDocumentFirst(proposed)
   assert.match(proposed, /草案提议/)
   assert.deepEqual(ids(proposed), two.iteration('ITER-002').rows.map(row => row.id))
   const active = html(projectURL(one, 'iterations', {selected: 'ITER-002'}))
+  assertDocumentFirst(active)
   assert.match(active, /当前排队/)
   assert.match(active, /本轮已结束/)
   assert.match(active, /<progress/)
   assert.deepEqual(ids(active), one.iteration('ITER-002').rows.map(row => row.id))
   const closed = html(projectURL(one, 'iterations', {selected: 'ITER-001'}))
+  assertDocumentFirst(closed)
   assert.match(closed, /本轮冻结结果/)
   assert.match(closed, /Backlog/)
+  assert.match(closed, /退回需求池/)
+  assert.doesNotMatch(closed, /data-priority="P0"/)
+  assert.deepEqual(ids(closed), one.iteration('ITER-001').rows.map(row => row.id))
   const frozen = topicLinks(closed).find(route => route.topicId === one.topic('T1')!.id)!
   assert.equal(frozen.query.get('history_workset'), 'ITER-001')
   const detail = html(withQuery(frozen, {disposition: 'superseded'}))
@@ -117,7 +146,9 @@ test('activity, history and untrusted project names are rendered as text', () =>
   assert.match(html(projectURL(one, 'topics', {tab: 'history'}, 'T1')), /topic.create/)
   const unsafe = {...one, project: {...one.project, name: '<img src=x onerror=prompt(1)>'}}
   const page = html(projectURL(one), {result: {...result, data: [unsafe]}})
-  assert.doesNotMatch(page, /<img/)
+  // The masthead contains the trusted static logo. No project content may inject images.
+  assert.equal(page.match(/<img\b/g)?.length, 1)
+  assert.doesNotMatch(page.slice(page.indexOf('<main')), /<img/)
   assert.match(page, /&lt;img/)
 })
 

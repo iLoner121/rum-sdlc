@@ -3,21 +3,21 @@ import {
 } from '@rumsdlc/sdk'
 import { Document } from './document.js'
 import { projectURL, withQuery, type Route } from './router.js'
-import { CollapsibleContent, Disclosure, label, Notice, states, Status } from './ui.js'
+import { CollapsibleContent, Disclosure, Icon, label, Notice, states, Status } from './ui.js'
 
 interface PreviewProps {
   rows: Topic[]
   route: Route
   historical?: string
-  crossProject?: boolean
+  sources?: Map<string, string>
   limit?: number
 }
 
-export function TopicPreviewList({rows, route, historical, crossProject, limit}: PreviewProps) {
-  if (!rows.length) return <p class="muted">暂无匹配需求</p>
+export function TopicPreviewList({rows, route, historical, sources, limit}: PreviewProps) {
+  if (!rows.length) return <p class="empty">暂无匹配需求</p>
   return <ul class="topic-list">
     {rows.slice(0, limit).map(topic => {
-      const {source, id, name, short_id, disposition, participation} = topic
+      const {id, name, short_id, disposition, participation} = topic
       const rel = topic.closure?.memberships ?? topic.relations
       const href = projectURL(topic, 'topics', {from: route.hash, history_workset: historical}, id)
       return <li key={href}>
@@ -25,21 +25,22 @@ export function TopicPreviewList({rows, route, historical, crossProject, limit}:
           <span class="topic-id">{short_id}</span>
           <span class="topic-title">
             <strong>{name}</strong>
-            <small>
-              {crossProject && <span>{label(source.origin)} · {source.locator}</span>}
-              {!historical && <>
-                {participation && <span>{label(participation)}</span>}
+            {sources ? <small>
+              <span>{sources.get(projectURL(topic))}</span>
+              <time>{topic.updatedAt}</time>
+            </small> : !historical && (participation || !limit) && <small>
+              {participation && <span>{label(participation)}</span>}
+              {!limit && <>
                 {topic.closure?.memberships && <span>关闭时归属</span>}
-                <span>{rel.milestone_id || '未分配阶段'}</span>
-                <span>{rel.workset_id || '无工作集合'}</span>
+                {rel.milestone_id && <span>{rel.milestone_id}</span>}
+                {rel.workset_id && <span>{rel.workset_id}</span>}
                 <span>{rel.line_id}</span>
               </>}
-              {crossProject && <time>{topic.updatedAt}</time>}
-            </small>
+            </small>}
           </span>
           <span class="row topic-state">
-            {!historical && <span class="priority" data-priority={topic.priority}>
-              {topic.priority || '未设置'}
+            {!historical && topic.priority && <span class="priority" data-priority={topic.priority}>
+              {topic.priority}
             </span>}
             <Status value={historical ? disposition || '未知结果' : topic.status}/>
           </span>
@@ -59,7 +60,7 @@ export function Search({route, placeholder}: {route: Route; placeholder: string}
   }}>
     <input key={value} type="search" name="q" aria-label={placeholder}
       placeholder={placeholder} defaultValue={value}/>
-    <button type="submit">搜索</button>
+    <button type="submit" aria-label="搜索"><Icon name="search"/></button>
   </form>
 }
 
@@ -96,6 +97,29 @@ const filters = ['status', 'priority', 'milestone_id', 'line_id', 'basis']
 const priorities = {'': '全部优先级', P0: 'P0', P1: 'P1', P2: 'P2', P3: 'P3', unset: '未设置'}
 const sorts = {updated: '最近更新', priority: '优先级', number: '需求编号'}
 
+const focus = 'active,review,blocked'
+
+function QueueTabs({route, status, rows}: {route: Route; status: string; rows: Topic[]}) {
+  return <nav class="queue-tabs" aria-label="工作队列">
+    {Object.entries({[focus]: '待跟进', active: '进行中', review: '待评审', blocked: '受阻'}).map(([key, name]) =>
+      <a key={key} href={withQuery(route, {status: key, offset: undefined})}
+        aria-current={status === key ? 'page' : undefined}>
+        {name}{key !== focus && <span class="count">{rows.filter(row => row.status === key).length}</span>}
+      </a>
+    )}
+  </nav>
+}
+
+function sourceLabels(projects: ProjectView[]) {
+  const names = new Map<string, string>()
+  for (const p of projects) {
+    const same = projects.some(other => other !== p && other.project.name === p.project.name)
+    const suffix = p.source.origin === 'local' ? label('local') : p.source.locator
+    names.set(projectURL(p), same ? p.project.name + ' · ' + suffix : p.project.name)
+  }
+  return names
+}
+
 export function TopicExplorer({route, projects, project}: {
   route: Route; projects: ProjectView[]; project?: ProjectView
 }) {
@@ -113,7 +137,7 @@ export function TopicExplorer({route, projects, project}: {
   const all = !project ? projects.flatMap(p => p.topics)
     : scope === 'pool' ? project.poolTopics()
     : iteration ? progress?.rows ?? [] : project.topics
-  const status = q.get('status') ?? (project ? '' : 'active,review')
+  const status = q.get('status') ?? (project ? '' : focus)
   const sort = q.get('sort') ?? (project ? '' : 'updated')
   const filter: TopicFilter = {query: q.get('q') || ''}
   if (!historical) {
@@ -123,9 +147,10 @@ export function TopicExplorer({route, projects, project}: {
     filter.milestone_id = q.get('milestone_id') || undefined
     if (sort === 'updated' || sort === 'priority' || sort === 'number') filter.sort = sort
   }
-  let rows: Topic[]
+  let matches: Topic[], rows: Topic[]
   try {
-    rows = filterTopics(all, filter)
+    matches = project ? all : filterTopics(all, {...filter, status: undefined})
+    rows = project ? filterTopics(all, filter) : filterTopics(matches, {status: filter.status})
   } catch {
     return <Notice>筛选条件无效。<a href={withQuery(route, {status: '', priority: '', offset: ''})}>重置筛选</a></Notice>
   }
@@ -135,10 +160,14 @@ export function TopicExplorer({route, projects, project}: {
   function page(offset: number) {
     location.hash = withQuery(route, {offset, revision: project?.revision})
   }
-  return <section class="card stack">
+  const advanced = !!(filter.priority || filter.line_id || filter.milestone_id ||
+    (!project && ![focus, 'active', 'review', 'blocked'].includes(status)))
+  return <section class="card stack explorer">
     <div class="spread">
-      <h2>{!project ? '跨项目需求' : isPool ? '候选队列' : historical ? '本轮冻结结果' : '需求列表'}</h2>
-      <span class="muted">{rows.length} / {all.length} 项</span>
+      <h2>{!project ? '工作队列' : isPool ? '候选队列' : historical ? '本轮冻结结果' : '需求列表'}
+        <span class="count">{rows.length}</span>
+      </h2>
+      <Search route={route} placeholder="搜索编号或名称"/>
     </div>
     {project && !isPool && <nav class="tabs" aria-label="需求范围">
       {Object.entries({all: '全部需求', iteration: '迭代', pool: '需求池'}).map(([value, name]) =>
@@ -155,21 +184,24 @@ export function TopicExplorer({route, projects, project}: {
         {round.status === 'draft' && <small class="muted">草案提议</small>}
       </div>
       : <Notice>找不到该迭代，请重新选择范围。</Notice>)}
-    <div class="toolbar">
-      <Search route={route} placeholder="搜索编号或名称"/>
-      {!historical && <>
-        {choose('status', '需求状态', project ? {'': '全部状态', ...states} :
-          {'active,review': '进行中与待评审', all: '全部状态', ...states}, status)}
-        {choose('priority', '需求优先级', priorities)}
-        {project && choose('line_id', '开发线', {'': '全部开发线', ...entityOptions(project.lines)})}
-        {project && !isPool &&
-          choose('milestone_id', '里程碑', {'': '全部里程碑', ...entityOptions(project.milestones)})}
-        {choose('sort', '排序方式', project ? {'': scope === 'all' ? '默认顺序' : '队列顺序', ...sorts} : sorts, sort)}
-      </>}
-    </div>
+    {!historical && <div class="filters">
+      {!project && <QueueTabs route={route} status={status} rows={matches}/>}
+      <details open={!!project || advanced}>
+        <summary><Icon name="filters"/>筛选与排序</summary>
+        <div class="toolbar">
+          {choose('status', '需求状态', project ? {'': '全部状态', ...states} :
+            {[focus]: '待跟进', all: '全部状态', ...states}, status)}
+          {choose('priority', '需求优先级', priorities)}
+          {project && choose('line_id', '开发线', {'': '全部开发线', ...entityOptions(project.lines)})}
+          {project && !isPool &&
+            choose('milestone_id', '里程碑', {'': '全部里程碑', ...entityOptions(project.milestones)})}
+          {choose('sort', '排序方式', project ? {'': scope === 'all' ? '默认顺序' : '队列顺序', ...sorts} : sorts, sort)}
+        </div>
+      </details>
+    </div>}
     {stale && <Notice>数据版本已变化，已回到第一页并保留筛选。</Notice>}
     <TopicPreviewList route={route} rows={rows.slice(start, end)} historical={historical}
-      crossProject={!project}/>
+      sources={project ? undefined : sourceLabels(projects)}/>
     {rows.length > 30 && <div class="row pager">
       {choose('limit', '每页条数', {'30': '30 / 页', '100': '100 / 页'}, '30')}
       <button disabled={!start} onClick={() => page(Math.max(0, start - limit))}>上一页</button>

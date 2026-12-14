@@ -45,8 +45,7 @@ function Pages() {
     loading={state.loading} error={state.error ?? state.warning} onRefresh={() => session?.refresh()}
     account={connected && <>
       <strong>@{connected.login}</strong>
-      <button onClick={logout}>切换账号</button>
-      <button onClick={logout}>退出并清空缓存</button>
+      <button onClick={logout} title="退出并清空缓存后可以切换账号">退出并清空缓存</button>
     </>}
     sources={connected
       ? <Repositories session={session} state={state}/>

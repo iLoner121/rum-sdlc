@@ -5,10 +5,10 @@ import { Notice, Status } from './ui.js'
 export function Connect({onConnect, loading}: {onConnect: (token: string) => void; loading?: boolean}) {
   return <section class="card stack connect">
     <div>
-      <small class="eyebrow">GITHUB · 只读连接</small>
-      <h2>在一个看板里查看多个项目</h2>
+      <small class="eyebrow">RumSDLC · 只读看板</small>
+      <h2>连接 GitHub</h2>
     </div>
-    <p>使用 GitHub 细粒度个人访问令牌（Fine-grained PAT），仅授权要查看的 RumSDLC_ 管理仓库，权限选择 <strong>Contents · Read-only</strong>。</p>
+    <p>使用细粒度个人访问令牌，仅选择要查看的 RumSDLC_ 管理仓库。权限设置为 <strong>Contents · Read-only</strong>。</p>
     <form class="stack" onSubmit={event => {
       event.preventDefault()
       const input = event.currentTarget.querySelector('input')!
@@ -43,16 +43,19 @@ export function Repositories({session, state}: {session: PagesSession; state: Se
       </div>
       <button disabled={busy} onClick={() => session.discover()}>发现可见项目</button>
     </div>
-    <p class="muted">勾选后即可在看板中查看进展。下次连接只刷新已关注的项目。</p>
-    <form class="toolbar" onSubmit={async e => {
-      e.preventDefault()
-      await session.add(input.trim())
-      setInput('')
-    }}>
-      <input type="text" aria-label="仓库全名" placeholder="owner/repo" value={input} disabled={busy}
-        autoCapitalize="none" spellcheck={false} onInput={e => setInput(e.currentTarget.value)}/>
-      <button disabled={busy || !input.trim()}>验证并关注</button>
-    </form>
+    <p class="muted">勾选要显示在看板上的项目。</p>
+    <details class="manual">
+      <summary>手动添加仓库</summary>
+      <form class="toolbar" onSubmit={async e => {
+        e.preventDefault()
+        await session.add(input.trim())
+        setInput('')
+      }}>
+        <input type="text" aria-label="仓库全名" placeholder="owner/repo" value={input} disabled={busy}
+          autoCapitalize="none" spellcheck={false} onInput={e => setInput(e.currentTarget.value)}/>
+        <button disabled={busy || !input.trim()}>验证并关注</button>
+      </form>
+    </details>
     <input type="search" aria-label="筛选项目" placeholder="搜索项目或仓库名" value={filter}
       onInput={e => setFilter(e.currentTarget.value)}/>
     {!rows.length && !busy && <Notice>{filter ? '暂无匹配项目' : '当前没有可见项目。请检查仓库权限，或输入完整仓库名。'}</Notice>}

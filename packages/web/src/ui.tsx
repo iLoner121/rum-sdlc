@@ -2,6 +2,23 @@ import type { ComponentChildren } from 'preact'
 import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { MultiSourceResult, ProjectView } from '@rumsdlc/sdk'
 
+const paths = {
+  board: 'M3 3h7v10H3zM14 3h7v6h-7zM3 17h7v4H3zM14 13h7v8h-7z',
+  local: 'M3 4h18v13H3zM12 17v4m-5 0h10',
+  cloud: 'M7 19a5 5 0 1 1 0-10 6 6 0 0 1 11.6 2A4 4 0 1 1 18 19Z',
+  refresh: 'M20 5v5h-5M4 19v-5h5M20 10a8 8 0 0 0-15-2M4 14a8 8 0 0 0 15 2',
+  folder: 'M2 7a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM2 10h20',
+  next: 'm9 6 6 6-6 6',
+  search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6',
+  filters: 'M3 6h18M6 12h12M9 18h6',
+}
+export function Icon({name}: {name: keyof typeof paths}) {
+  return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round">
+    <path d={paths[name]}/>
+  </svg>
+}
+
 export const states = {
   planned: '待开始', active: '进行中', review: '待评审', ready: '待交付',
   paused: '已暂停', blocked: '受阻', closed: '已关闭',

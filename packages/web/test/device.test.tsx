@@ -28,7 +28,7 @@ function device(delay?: Promise<void>, onState?: (state: DeviceState) => void) {
       if (!options.available) throw new Error('Device offline')
       return view({rows: [
         {project_id: pid, local_available: true, path: '/work/example', code_paths: ['/code/workspace'],
-          code_status: 'directory-available', management_status: 'pending-push'},
+          code_status: 'directory-available', management_status: 'pending-push', last_sync: '2026-12-10T01:02:03Z'},
         {project_id: 'P-old', local_available: false, path: '/old', code_paths: [], code_status: 'unconfigured',
           error: {code: 'path-unavailable', message: '本机位置已变更'}},
       ]})
@@ -64,15 +64,43 @@ function device(delay?: Promise<void>, onState?: (state: DeviceState) => void) {
   }
 }
 
-test('device starts offline, reports paths, supports legacy navigation and refreshes unsynced revisions', async () => {
-  const {read, render, options, calls} = device()
+test('local directory only shows searchable project links, paths, sync state and diagnostics', async () => {
+  const {read, render, states} = device()
   await read()
-  const page = render('#/local?q=workspace')
+  const [local] = states.at(-1)!.result!.data
+  const page = render('#/local')
+  assert.doesNotMatch(page, /topic-list|active-plans|<progress|进行中|待评审|关注项目|汇总|个项目/)
+  assert.doesNotMatch(page, /需求|Query|Gateway|第二轮|t001|\/topics\//)
   assert.match(page, /本机位置已变更/)
   assert.match(page, /\/work\/example/)
-  assert.match(page, /\/code\/workspace/)
-  assert.match(page, /目录可用/)
   assert.match(page, /待推送/)
+  assert.match(page, /<details[^>]*><summary>路径与同步<\/summary>.*?复制工程路径.*?目录可用.*?\/code\/workspace.*?上次同步.*?<\/details>/s)
+  const href = 'href="' + projectURL(local) + '"'
+  for (const term of ['', local.project.name, '/work/example', 'WORKSPACE']) {
+    const html = render('#/local?q=' + encodeURIComponent(term)).replaceAll('&amp;', '&')
+    assert.ok(html.includes(href))
+    assert.ok(html.includes(local.project.name))
+  }
+  const empty = render('#/local?q=missing').replaceAll('&amp;', '&')
+  assert.ok(!empty.includes(href))
+  assert.ok(!empty.includes(local.project.name))
+})
+
+test('unreadable local snapshots keep diagnostics even without the board summary', async () => {
+  const {read, render, options, states} = device()
+  options.current = {...bundle, state: {}}
+  await read()
+  const error = states.at(-1)!.result!.sources.find(source => source.source.locator === pid)?.error
+  assert.ok(error)
+  const html = render('#/local')
+  assert.match(html, /\/work\/example/)
+  assert.match(html, /本机位置已变更/)
+  assert.doesNotMatch(html, /汇总|个项目/)
+})
+
+test('device starts offline, supports legacy navigation and refreshes unsynced revisions', async () => {
+  const {read, render, options, calls} = device()
+  await read()
   assert.match(render('#/cloud'), /加载在线项目/)
   const detail = '#/projects/' + pid + '/topics/T1?tab=tasks'
   assert.match(render(detail), /t001/)
@@ -91,7 +119,11 @@ test('explicit GitHub load preserves local data, distinguishes a failed repo and
   const [local, remote] = result!.data
   assert.equal(local.source.projectId, remote.source.projectId)
   assert.match(render('#/cloud'), /本地领先待同步/)
+  assert.match(render('#/cloud'), /返回本机项目/)
   assert.match(render('#/cloud'), /仓库超时/)
+  const online = render('#/cloud?q=' + encodeURIComponent(remote.project.name))
+  assert.ok(online.replaceAll('&amp;', '&').includes(projectURL(remote)))
+  assert.doesNotMatch(online, /本机未导入/)
   assert.match(render('#/cloud?q=_slow'), /本机未导入/)
   assert.doesNotMatch(render('#/cloud?q=_slow'), /本地领先待同步/)
   assert.match(render('#/board'), /本机已导入/)
