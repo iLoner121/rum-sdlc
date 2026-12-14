@@ -177,13 +177,17 @@ func ensureConfig(root, name string, repository any) Object {
 	if value != nil {
 		return value
 	}
+	value = defaultConfig(name, repository)
+	saveConfig(root, value)
+	return value
+}
+
+func defaultConfig(name string, repository any) Object {
 	kind := "unspecified"
 	if truth(repository) {
 		kind = "git"
 	}
-	value = Object{"format": "rum-workspace/5", "name": name, "rules_version": Version, "repositories": Object{"meta": Object{"url": nil, "auth": Object{"mode": "device"}, "visibility": "private"}, "code": Object{"url": repository, "kind": kind, "topic_branches": Object{}, "topic_reviews": Object{}}}}
-	saveConfig(root, value)
-	return value
+	return Object{"format": "rum-workspace/5", "name": name, "rules_version": Version, "repositories": Object{"meta": Object{"url": nil, "auth": Object{"mode": "device"}, "visibility": "private"}, "code": Object{"url": repository, "kind": kind, "topic_branches": Object{}, "topic_reviews": Object{}}}}
 }
 func checkMetaBinding(root string, remote Object) {
 	cfg := loadConfig(root, true)

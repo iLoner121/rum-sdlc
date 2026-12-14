@@ -23,9 +23,6 @@ import (
 //go:embed assets
 var assets embed.FS
 
-type RemoteReader interface {
-	ReadRemoteProjects(context.Context) (app.View, error)
-}
 type Options struct {
 	Port  int
 	Ready func(string)
@@ -211,13 +208,28 @@ func route(r *http.Request, reader *app.Reader) (app.View, error) {
 			return reader.ReadDevice()
 		case "projects":
 			return reader.ReadProjects()
-		case "remote-projects":
-			if remote, ok := any(reader).(RemoteReader); ok {
-				ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
-				defer cancel()
-				return remote.ReadRemoteProjects(ctx)
+		}
+	}
+	if parts[0] == "remote-projects" {
+		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+		defer cancel()
+		if len(parts) == 1 {
+			return reader.ReadRemoteProjects(ctx)
+		}
+		if len(parts) == 2 {
+			source := app.RemoteSource{
+				AccountID: q.Get("account_id"), Repository: q.Get("repo"), RepositoryID: q.Get("repo_id"),
+				ProjectID: q.Get("project_id"), Genesis: q.Get("genesis"),
 			}
-			return app.View{}, app.NewReadError("authentication", "Remote browsing is unavailable")
+			switch parts[1] {
+			case "snapshot":
+				return reader.ReadRemoteSnapshot(ctx, source, "", "")
+			case "document":
+				if q.Get("path") == "" {
+					return app.View{}, app.NewReadError("invalid", "Missing document path")
+				}
+				return reader.ReadRemoteSnapshot(ctx, source, q.Get("path"), q.Get("commit"))
+			}
 		}
 	}
 	if len(parts) < 3 || parts[0] != "projects" || parts[1] == "" {
@@ -234,6 +246,10 @@ func route(r *http.Request, reader *app.Reader) (app.View, error) {
 		return app.View{}, app.NewReadError("missing", "API route does not exist")
 	}
 	switch parts[2] {
+	case "snapshot":
+		return reader.ReadSnapshot(pid, revision)
+	case "document":
+		return reader.ReadMarkdown(pid, q.Get("path"), revision)
 	case "overview":
 		return reader.ReadOverview(pid, revision)
 	case "milestones":
