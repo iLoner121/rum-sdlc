@@ -34,7 +34,7 @@ async function compile(target, check) {
   files.set('icon.svg', await asset('icon.svg'))
   const inputs = Object.keys(output.metafile.inputs)
   if (local) {
-    if (inputs.some(path => /sdk\/src\/github|src\/(pages|connection|session)\./.test(path))) {
+    if (inputs.some(path => /sdk\/src\/github|src\/(pages|connection|session|remember)\./.test(path))) {
       throw new Error('Browser credential flow found in local build')
     }
   } else {

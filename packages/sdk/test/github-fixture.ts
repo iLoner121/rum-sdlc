@@ -27,9 +27,10 @@ export function github(cache = new MemoryCache() as MemoryCache | IndexedCache, 
     try {
       await new Promise<void>(resolve => setTimeout(resolve, 1))
       if (path === '/user') return Response.json({ id, login: 'test' })
-      if (path.startsWith('/user/repos?')) return Response.json(['RumSDLC_a','RumSDLC_b','other'].map(name => ({
-        name, full_name: 'org/' + name,
+      if (path.startsWith('/user/repos?')) return Response.json(['RumSDLC_a','RumSDLC_b','other'].map((name, i) => ({
+        id: i + 1, name, full_name: 'org/' + name,
       })))
+      if (/^\/repos\/org\/[^/]+$/.test(path)) return Response.json({id: path.endsWith('_b') ? 2 : 1})
       if (path.includes('_b/') && counters.status !== 200) {
         if (counters.status === 408) return new Promise<Response>((_, reject) => {
           init!.signal!.addEventListener('abort', () => reject(new Error('timeout')), { once: true })

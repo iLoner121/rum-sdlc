@@ -40,10 +40,64 @@ test('large raw snapshots, conditional refresh, per-blob changes and lazy docume
   assert.equal(paths.filter(p => p.endsWith(hash(10))).length, 1)
 })
 
+test('discovery counts visible and private repositories across pages without inspecting unrelated names', async () => {
+  const {request, paths} = github()
+  const provider = new GitHubProvider({
+    getAccessToken: () => 'demo',
+    fetch: async (url, init) => {
+      const {pathname, searchParams} = new URL(String(url))
+      if (pathname !== '/user/repos') return request(url, init)
+      assert.equal(searchParams.get('visibility'), 'all')
+      if (searchParams.get('page') === '1') {
+        return Response.json(Array.from({length: 100}, (_, i) => ({
+          name: 'other' + i, full_name: 'org/other' + i, private: i < 2,
+        })))
+      }
+      assert.equal(searchParams.get('page'), '2')
+      return Response.json([{name: 'RumSDLC_a', full_name: 'org/RumSDLC_a', private: true}])
+    },
+  })
+  await provider.connect()
+  const {counts, repositories} = await provider.discoverWithCounts()
+  assert.deepEqual(counts, {total: 101, private: 3})
+  assert.deepEqual(repositories.map(r => r.project?.locator), ['org/RumSDLC_a'])
+  assert.ok(!paths.some(p => p.includes('/other')))
+})
+
+test('manual inspection distinguishes private repository visibility from content access', async () => {
+  const repo = '/repos/org/rumsdlc_a'
+  const stages = [
+    [repo, '仓库信息'],
+    [repo + '/commits', '默认分支的提交'],
+    [repo + '/git/trees/' + hash(2), '文件树'],
+    [repo + '/git/blobs/' + hash(3), '文件内容'],
+  ] as const
+  for (const [index, [failed, label]] of stages.entries()) {
+    const { request } = github()
+    const paths: string[] = []
+    const provider = new GitHubProvider({
+      getAccessToken: () => 'demo',
+      fetch: async (url, init) => {
+        const path = new URL(String(url)).pathname
+        if (path !== '/user') paths.push(path)
+        if (path === failed) return new Response('private details', {status: 404})
+        return request(url, init)
+      },
+    })
+    await provider.connect()
+    const row = await provider.inspect('org/RumSDLC_a')
+    assert.equal(row.status, 'unavailable')
+    assert.match(row.error!, new RegExp('404.*' + label))
+    assert.doesNotMatch(row.error!, /demo|private details|rumsdlc_a/i)
+    assert.deepEqual(paths, stages.slice(0, index + 1).map(([path]) => path))
+  }
+})
+
 test('discovery distinguishes missing, invalid and inaccessible manifests', async () => {
   const {provider, counters, paths} = github()
   await provider.connect()
   assert.equal((await provider.discover()).length, 2)
+  assert.ok(!paths.some(path => /^\/repos\/org\/[^/]+$/.test(path)))
   const n = paths.length
   assert.equal((await provider.inspect('../owner/repo')).status, 'invalid')
   assert.equal(paths.length, n)

@@ -13,6 +13,20 @@ export interface TransportOptions {
 
 const MB = 1024 * 1024
 
+// Report only the operation, never a URL, credential or repository response.
+function accessError(path: string, status: 403 | 404) {
+  const kind = status === 403 ? 'denied' : 'missing'
+  const error = (detail: string) => new GitHubError(kind, `GitHub ${status} · ${detail}`)
+  if (path === '/user') return error('无法验证登录账号，请检查 GitHub 令牌。')
+  if (path.startsWith('/user/repos?')) return error('无法列出仓库，请检查令牌的仓库范围或手动添加。')
+  if (/^\/repos\/[^/]+\/[^/]+$/.test(path)) {
+    return error('无法读取仓库信息。请核对仓库全名、登录账号和令牌的资源所有者（Resource owner）。')
+  }
+  if (path.includes('/commits?')) return error('无法读取默认分支的提交。请检查 Contents 只读权限和默认分支。')
+  if (path.includes('/git/trees/')) return error('无法读取文件树，请检查 Contents 只读权限并刷新。')
+  return error('无法读取文件内容，请检查 Contents 只读权限并刷新。')
+}
+
 async function read(response: Response, limit: number) {
   const reader = response.body?.getReader()
   if (!reader) throw new GitHubError('invalid', 'GitHub 返回了空响应')
@@ -84,8 +98,7 @@ export class GitHubTransport {
         this.checkQuota()
       }
       if (status === 401) throw new GitHubError('auth', 'GitHub 凭据已失效，请重新连接')
-      if (status === 403) throw new GitHubError('denied', '当前账号没有访问权限')
-      if (status === 404) throw new GitHubError('missing', '仓库或对象不存在，或已不可见')
+      if (status === 403 || status === 404) throw accessError(path, status)
       if (!response.ok) throw new GitHubError(status >= 500 ? 'network' : 'invalid', 'GitHub 请求失败 (' + status + ')')
       const text = await read(response, options.limit ?? 8 * MB)
       return { unchanged: false, text, etag: response.headers.get('ETag') ?? undefined } as const

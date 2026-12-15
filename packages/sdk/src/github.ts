@@ -8,10 +8,12 @@ export { GitHubError } from './github/http.js'
 
 export interface GitHubOptions extends TransportOptions {
   cache?: CacheAdapter
-  onRevoked?: (repository?: string) => void
+  /** Hide revoked data immediately. Wait for cleanup before reporting sign-out as complete. */
+  onRevoked?: (repository?: string, cleanup?: Promise<void>) => void
   onCacheError?: () => void
 }
 export interface Account { id: number; login: string }
+export interface RepositoryCounts { total: number; private: number }
 export interface WatchedProject { locator: string; projectId: string; name: string }
 export interface Repository {
   locator: string
@@ -82,7 +84,7 @@ function bundle(data: CachedProject, error?: string): SnapshotBundle {
   }
 }
 
-/** Create a new provider for each sign-in. Neither cookies nor persisted credentials are used. */
+/** One sign-in per provider. Only the caller decides how credentials are obtained. */
 export class GitHubProvider implements RepositoryProvider {
   readonly origin = 'github' as const
   private readonly cache: CacheAdapter
@@ -130,14 +132,22 @@ export class GitHubProvider implements RepositoryProvider {
     catch { this.options.onCacheError?.() }
   }
 
-  async logout() {
+  close() {
     this.closed = true
     this.token = ''
     this.http.close()
     this.repositoryIds.clear()
     this.loaded.clear()
     this.verified.clear()
-    if (this.user) await this.cache.clear(`github/${this.user.id}/`)
+  }
+
+  static clearAccount(cache: CacheAdapter, id: number) {
+    return cache.clear(`github/${id}/`)
+  }
+
+  async logout() {
+    this.close()
+    if (this.user) await GitHubProvider.clearAccount(this.cache, this.user.id)
   }
 
   async watchlist(): Promise<WatchedProject[]> {
@@ -170,11 +180,10 @@ export class GitHubProvider implements RepositoryProvider {
 
   private async revoke(repo?: string) {
     if (this.closed) return
-    this.options.onRevoked?.(repo)
-    try {
-      if (repo) await this.forget(repo)
-      else await this.logout()
-    } catch {
+    const cleanup = repo ? this.forget(repo) : this.logout()
+    const notify = async () => this.options.onRevoked?.(repo, cleanup)
+    const results = await Promise.allSettled([cleanup, notify()])
+    if (results.some(result => result.status === 'rejected')) {
       this.options.onCacheError?.()
       throw new GitHubError('invalid', '无法清理浏览器存储，请手动清除此站点数据')
     }
@@ -194,33 +203,52 @@ export class GitHubProvider implements RepositoryProvider {
       check()
       if (e instanceof GitHubError) {
         if (e.kind === 'auth') await this.revoke()
-        else if (e.kind === 'denied' || e.kind === 'missing' ||
-          e.kind === 'identity') await this.revoke(repo)
+        else if (repo && (e.kind === 'denied' || e.kind === 'missing' ||
+          e.kind === 'identity')) await this.revoke(repo)
       }
       throw e
     }
   }
 
   async discover(): Promise<Repository[]> {
+    return (await this.discoverWithCounts()).repositories
+  }
+
+  async discoverWithCounts() {
     return this.request(undefined, async () => {
       const names = new Set<string>()
+      const counts: RepositoryCounts = { total: 0, private: 0 }
       for (let page = 1; ; page++) {
-        const rows: { full_name: string; name: string; id: number }[] = await this.http.json('/user/repos?per_page=100&page=' + page)
+        const rows: { full_name: string; name: string; id: number; private: boolean }[] =
+          await this.http.json('/user/repos?visibility=all&per_page=100&page=' + page)
         for (const row of rows) {
+          counts.total++
+          if (row.private) counts.private++
           if (!row.name.startsWith('RumSDLC_')) continue
           names.add(row.full_name)
           if (Number.isSafeInteger(row.id)) this.repositoryIds.set(row.full_name.toLowerCase(), row.id)
         }
         if (rows.length < 100) break
       }
-      return Promise.all([...names].map(name => this.inspect(name)))
+      const repositories = await Promise.all([...names].map(name => this.inspect(name)))
+      return { repositories, counts }
     })
+  }
+
+  private async repositoryId(repo: string) {
+    const id: number = this.repositoryIds.get(repo) ?? (await this.http.json('/repos/' + repo)).id
+    if (!Number.isSafeInteger(id) || id <= 0) throw new GitHubError('invalid', 'GitHub 仓库编号无效')
+    return id
   }
 
   async inspect(locator: string): Promise<Repository> {
     try {
       const repo = repository(locator)
       return await this.request(repo, async (check): Promise<Repository> => {
+        // A manually entered repository may be absent from /user/repos.
+        // Verify metadata separately from access to the default branch.
+        const id = await this.repositoryId(repo)
+        check()
         const previous = this.verified.get(repo)
         const head = await this.head(repo, previous)
         check()
@@ -228,6 +256,7 @@ export class GitHubProvider implements RepositoryProvider {
           throw new GitHubError('identity', '项目身份已变化')
         }
         if (!head) return { locator, status: 'missing' }
+        this.repositoryIds.set(repo, id)
         this.verified.set(repo, head)
         const { project_id: projectId, name } = head.manifest
         return { locator, status: 'valid', project: { locator, projectId, name: name || locator } }
@@ -297,7 +326,7 @@ export class GitHubProvider implements RepositoryProvider {
         // added or restored repository may not have appeared in discovery.
         const expected = parseConfig(config).repositories.meta.id
         if (expected !== undefined) {
-          const actual = this.repositoryIds.get(repo) ?? (await this.http.json('/repos/' + repo)).id
+          const actual = await this.repositoryId(repo)
           if (actual !== expected) throw new GitHubError('identity', '管理仓库编号与项目配置不一致')
           check()
           this.repositoryIds.set(repo, expected)

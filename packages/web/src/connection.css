@@ -2,7 +2,11 @@
 .connect h2 { margin-top: .5rem; font-size: 1.25rem; }
 .connect label { gap: .45rem; }
 .manual input { flex: 1 1 14rem; }
-.connect input { width: 100%; }
-.repository { min-height: 3.5rem; padding-block: .6rem; border-top: 1px solid var(--line); cursor: pointer; }
-.repository > span:first-of-type { flex: 1; min-width: 8rem; overflow-wrap: anywhere; }
-.repository input { width: 1.15rem; height: 1.15rem; accent-color: var(--accent); }
+.connect input[type=password] { width: 100%; }
+.repository { min-height: 3.5rem; padding-block: .6rem; border-top: var(--hairline); }
+.repository-name { flex: 1; min-width: 8rem; overflow-wrap: anywhere; }
+.repository-name small { display: block; }
+.repository-name a { display: inline-flex; align-items: center; gap: .35rem; max-width: 100%; min-height: 2rem; font-weight: 500; }
+.check-option { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; cursor: pointer; font-size: var(--small); }
+.check-option input { margin: 0; width: 1.1rem; height: 1.1rem; accent-color: var(--accent); }
+.check-option + small { display: block; }
