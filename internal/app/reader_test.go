@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -58,17 +59,26 @@ func tree(t *testing.T, root string) map[string]string {
 		if e != nil {
 			t.Fatal(e)
 		}
-		if d.IsDir() {
-			info, _ := d.Info()
-			out[path] = "directory/" + info.ModTime().String()
-		} else {
-			raw, e := os.ReadFile(path)
-			if e != nil {
-				t.Fatal(e)
-			}
-			info, _ := d.Info()
-			out[path] = jsonvalue.HashBytes(raw) + info.ModTime().String()
+		// On Windows a directory enumeration can carry an older write time
+		// than the file itself. Sample metadata and bytes from the same handle.
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
 		}
+		defer f.Close()
+		info, err := f.Stat()
+		if err != nil {
+			t.Fatal(err)
+		}
+		value := "directory"
+		if !info.IsDir() {
+			raw, err := io.ReadAll(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			value = jsonvalue.HashBytes(raw)
+		}
+		out[path] = value + "/" + info.ModTime().UTC().String()
 		return nil
 	})
 	return out

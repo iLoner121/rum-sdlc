@@ -47,8 +47,17 @@ func TestSnapshotWithoutSyncAndManagedMarkdown(t *testing.T) {
 			t.Fatal(path)
 		}
 	}
-	if !reflect.DeepEqual(before, tree(t, root)) {
-		t.Fatal("read initialized files or changed the registry")
+	if after := tree(t, root); !reflect.DeepEqual(before, after) {
+		for path, previous := range before {
+			if current := after[path]; current != previous {
+				t.Errorf("read changed %s: %q -> %q", path, previous, current)
+			}
+		}
+		for path := range after {
+			if _, ok := before[path]; !ok {
+				t.Errorf("read created %s", path)
+			}
+		}
 	}
 }
 
