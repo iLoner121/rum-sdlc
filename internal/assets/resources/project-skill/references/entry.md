@@ -2,7 +2,7 @@
 
 从工程根目录运行 python3 rum.py context 和 python3 rum.py doctor。它们只读取 RumSDLC 自身管理数据与规则安装状况，不读取本地代码现场或适配器私有文件。查询接口用 explain；具体参数用 explain --action topic.create。工具帮助用 tool workflow、tool git_adapter、tool commit_check、tool repo_check，后接 -- --help。
 
-workspace-init 只建立管理数据和空 code 目录；workspace-import 只恢复 meta 和本机规则。代码路径以 context 的 code_paths 为准，可能缺失或为空；agent 按已有授权自行获取、初始化、恢复或绑定代码。普通目录项目也须准备真实内容，不因 meta 导入成功就宣称代码已经取得。workspace-adopt 是显式整目录搬迁操作，继续保留结构安全检查、回滚和恢复；它不是后台观察。
+workspace-init 只建立管理数据和配置声明的空源码目录；workspace-import 只恢复 meta 和本机规则。代码路径以 context 的 code_paths 为准，可能缺失或为空；agent 按已有授权自行获取、初始化、恢复或绑定代码。普通目录项目也须准备真实内容，不因 meta 导入成功就宣称代码已经取得。workspace-adopt 是显式整目录搬迁操作，继续保留结构安全检查、回滚和恢复；它不是后台观察。
 
 bind-code 只登记显式信息，不发现 origin、当前分支或项目种类。登记代码路径时由 agent 指定 --kind git/directory；Git 分支共享关联用 --topic T-ID --branch 实际分支，不能省略 branch 期待自动探测。规划可无分支，开始实施时由 agent 核对并绑定。项目级 git_adapter 的本地 bind 与共享关联用途不同，均不能替代真实交付证据。
 
@@ -29,3 +29,7 @@ meta 同步与代码操作完全分开。meta 账号由 setup 管理；代码作
 0.8.5 区分逻辑 Project 与物理 Store：核心令牌保护状态/请求，Git 适配器的 code_revision 保护操作现场和适用代码事实。所有 integration-apply 都携带两个令牌，摘要纠错也固定现场但不要求原代码分支存在。current/check/list 不允许用另一份同 Project Store 冒充已有绑定；current 自动发现 Store 后仍检查设备归属和转换状态。显式更新旧工程脚本并重新预览。
 
 管理仓库命名可用 repository-plan --project ID [--name NAME] 预填，创建时 enable --repository-name NAME；旧 --repository owner/name 继续选择既有仓库。discover 读取身份文件并显示 manifest_status，不能由仓库名推导 Project ID。sync 仅在数字仓库 ID、Project ID 与 genesis 一致时恢复远端改名，不改代码关联。
+
+## 仓库声明与本机覆盖
+
+`--repositories '{"meta":{"role":"meta","path":".","description":"研发管理"},"code":{"role":"source","path":"apps/client","description":"客户端"},"server":{"role":"source","path":"apps/server","description":"服务端"}}'`。共享声明位于实际 Store 的 project-config.json，配置格式 rum-workspace/6。唯一的管理键为 meta。设备切换用 workspace-migrate --paths '{"server":"services/api"}'，不会更改共享默认值。迁移前备份并停止其他写入，移动关联工作树、子模块或外部 Git 目录时先单独处理。排除在各父仓库 .git/info/exclude 中，完成后用 git check-ignore 和 git ls-files 核实。

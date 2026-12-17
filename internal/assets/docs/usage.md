@@ -28,7 +28,9 @@ rum --home /data/rumsdlc doctor --project PROJECT_ID
 分别指定目录。服务套接字的完整路径须小于 100 字节。相对路径和 `~` 由调用
 命令的进程解释，启动了后台服务也不会改变路径含义。
 
-`workspace-init` 创建 `code/`、`meta/`、项目说明和 skill；
+`workspace-init` 默认在工程根创建管理库并预留 `code/`。使用 `--layout flat` 将管理库放到 `meta/`，使用 `--layout code-root` 将源码放在根目录。自定义布局可传 `--paths '{"meta":"ops/data","code":"src/client"}'`。多仓库用 `--repositories` 传入以仓库标识为键的 JSON 对象，每项声明 role、path、description，可选 extensions。管理仓库键和角色均为 meta。分支和 PR 关联用 `--repo-id` 选择仓库。
+
+工作区根保留 Agent 入口。查看 `rum context` 返回的 repositories 各项 actual_path 和顶层 meta。迁移前备份并停止其他写入，运行 `rum workspace-migrate --project ID --layout meta-root --dry-run`。核对移动清单后，用 `--expect-revision TOKEN` 替换 `--dry-run`。迁移仅改变本机位置，中断可用 `rum workspace-migrate --project ID --recover`。新增本地源码 Git 后可在绑定路径时刷新隔离，或省略布局选项预览并应用排除更新。
 `workspace-adopt --path DIR --date DATE` 接管现有本地目录并保留内容；
 `workspace-import --repository OWNER/RumSDLC_ID --parent DIR` 导入远端管理数据。
 仅管理 Store 时使用 `create --path DIR --name NAME --date DATE`、`register --path DIR`

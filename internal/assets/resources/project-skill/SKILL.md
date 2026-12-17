@@ -5,7 +5,7 @@ description: 在接入 RumSDLC 的工程内规划 Milestone、Iteration、Line�
 
 # Project 执行手册
 
-本体只负责流程、文档、设备登记、显式代码关联和自身 meta 同步；不检查本地代码，不读取适配器索引。代码获取、Git 初始化、现场核验、分支、提交、合并、推送与交付由本 skill/agent 负责。
+本体只负责流程、文档、设备登记、显式代码关联和自身 meta 同步；日常查询不检查本地代码。显式布局迁移核对 Git 结构、迁移本机适配器绑定并维护排除。代码获取、Git 初始化、现场核验、分支、提交、合并、推送与交付由本 skill/agent 负责。
 
 接管先读 context/doctor，再由本 skill 核验实际代码。doctor 正常不证明代码就绪；远端观察也不授权代码动作。Git 实施前由 agent 确认实际 Topic 分支，创建/绑定后显式登记共享关联。命名是 agent 的可覆盖 rules：新分支默认建议 <type>/<Topic短编号>-<slug>，如 feat/T42-cache-timeout；提交消息默认带真实 Topic 标识，首次/整合提交或规划归属变化时补充已存在的 M/ITER。用户或项目约定可替换、精简或取消这些管理标识，无须改系统；名称和消息不决定 Topic 归属，实体缩写不替代 feat/fix/docs 等 Git 类型。普通目录只使用默认 Line，真实代码仍需验证和交付，不虚构 Git 或 no_code。
 
@@ -17,6 +17,11 @@ Git 代码操作前运行项目脚本 repo_check.py inspect，并按操作读取
 
 身份、名称、生命周期和当前 Milestone/Iteration/Pool/Line 归属以系统为准，不在本文件维护实时台账。保留宿主与代码工作区有效约束。系统调用见 [api.md](references/api.md)，名称对应见 [terminology.md](references/terminology.md)。
 
+## 工作区与多仓库
+
+工作区根始终是启动入口。先读 rum context，按 repositories 中的键、role、description 和 actual_path 选仓库，--store 使用顶层 meta 返回值。每个仓库单独核对 Git、远端、分支和 PR，bind-code 与 observe-code 用 --repo-id 指定非管理仓库。勿按目录名猜测仓库。
+新工程默认 meta-root。可用 --layout flat、code-root 或 --layout custom --paths '{"meta":"ops/store","code":"apps/client"}'。workspace-init/adopt 的 --repositories 接受以仓库 ID 为键的 JSON 对象，每项有 role、path、description，可选 extensions。示例见 references/entry.md。迁移先运行 python3 rum.py workspace-migrate --layout meta-root --dry-run，检查路径和保留项后对相同参数以 --expect-revision 替换 --dry-run。运行期间保持单写入者，中断用 --recover。获取源码后再次预览并应用不带布局参数的迁移以刷新本机排除。不要移动工作区入口或手改登记。
+
 ## 接管与上下文
 
 核对真实 Store、Project、Topic 和代码现场（如有），运行 check/overview/resolve，读取项目说明、已确认约束和当前 Task。系统调用仍需本机兼容运行时；不因路径缺失而重建项目、复制脚本进 Topic 或直接编辑 JSON。
@@ -25,7 +30,7 @@ TASK_CONTEXT 记录目标、各正文入口、当前有效结论、活动指针�
 
 ## 文档逐步准备
 
-所有项目文档默认存放在 meta/ 管理库，包括需求、设计、架构、接口契约、长期决策、验收和交接。只有用户明确要求某份文档随代码交付时，才在 code/ 或实际绑定的代码仓库中创建、更新该文档。
+所有项目文档默认存放在 context 指定的管理库，包括需求、设计、架构、接口契约、长期决策、验收和交接。只有用户明确要求某份文档随代码交付时，才在 code/ 或实际绑定的代码仓库中创建、更新该文档。
 
 TASK_CONTEXT.md 和 Task 活动文档仅用于 Topic。Iteration、Milestone 各维护一份 DESCRIPTION.md，简要记录目标、范围及重要决策、复核与结束纪要；不套用 Topic 上下文模板，不另建 Task、PRD、设计或验收文档。具体需求、实施方案与验证证据引用相关 Topic。成员、状态、排序和进度以系统查询为准，不在正文重复维护台账。
 

@@ -240,3 +240,15 @@ func VerifyNativeRelease(executable string) error {
 	}
 	return nil
 }
+
+// WorkspaceForStore also handles nested stores and the workspace root itself.
+func WorkspaceForStore(root string) string {
+	for dir := root; ; dir = filepath.Dir(dir) {
+		if _, err := os.Lstat(filepath.Join(dir, ".rum-context.json")); !os.IsNotExist(err) {
+			return dir
+		}
+		if dir == filepath.Dir(dir) {
+			return root
+		}
+	}
+}

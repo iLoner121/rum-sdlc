@@ -28,9 +28,12 @@ func allowed(relative string) bool {
 	name := parts[len(parts)-1]
 	return (oneOf(relative, rootFiles) || len(parts) > 1 && oneOf(parts[0], rootDirs)) && !strings.HasSuffix(name, ".tmp") && !strings.HasSuffix(name, ".pyc") && !strings.HasSuffix(name, ".pyo")
 }
-func syncFiles(root string) []string {
+func (engine *syncEngine) syncFiles(root string) []string {
 	result := []string{}
 	for _, name := range strings.Fields(rootFiles + " " + rootDirs) {
+		if rootMeta(engine.record) && oneOf(name, "AGENTS.md README.md") {
+			continue
+		}
 		start := filepath.Join(root, name)
 		if !fsutil.Exists(start) {
 			if i, e := os.Lstat(start); e == nil {
@@ -93,6 +96,10 @@ func (e *syncEngine) ensure(root string, state Object) {
 	if e.record != nil {
 		attachAuthor(e.ctx, e.record)
 	}
+	if truth(e.record["workspace"]) {
+		paths := localPaths(e.record, loadConfig(root, true))
+		updateExclude(e.ctx, root, paths, "meta")
+	}
 	e.assertTracked(root)
 }
 func (e *syncEngine) assertTracked(root string) {
@@ -104,13 +111,14 @@ func (e *syncEngine) assertTracked(root string) {
 		require(ok, "Invalid tracked entry")
 		mode := strings.Fields(header)[0]
 		require(mode == "100644" || mode == "100755", "Symlink/submodule in management repository")
+		require(!(rootMeta(e.record) && oneOf(path, "AGENTS.md README.md")), "Workspace resource tracked by management repository: "+path)
 		require(allowed(path), "Unapproved file tracked in management repository: "+path)
 	}
 }
 func (e *syncEngine) commit(root string, checkConflicts bool) any {
 	e.assertTracked(root)
 	all := map[string]bool{}
-	for _, path := range syncFiles(root) {
+	for _, path := range e.syncFiles(root) {
 		all[path] = true
 	}
 	for _, path := range strings.Split(e.git(root, true, "ls-files", "-z").Stdout, "\x00") {
@@ -209,9 +217,9 @@ func (e *syncEngine) candidate(root, remote string) (string, string) {
 	e.git(work, true, "fetch", "-q", root, remote)
 	return directory, work
 }
-func snapshotHash(root string) string {
+func (e *syncEngine) snapshotHash(root string) string {
 	hashes := Object{}
-	for _, path := range syncFiles(root) {
+	for _, path := range e.syncFiles(root) {
 		raw, e := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
 		must(e)
 		hashes[path] = jsonvalue.HashBytes(raw)
@@ -219,7 +227,7 @@ func snapshotHash(root string) string {
 	return fingerprint(hashes)
 }
 func (e *syncEngine) updateLive(root, candidate string, expected any, snapshot string) {
-	require(equal(e.head(root), expected) && snapshotHash(root) == snapshot, "Live files changed during synchronization; retry without overwriting them")
+	require(equal(e.head(root), expected) && e.snapshotHash(root) == snapshot, "Live files changed during synchronization; retry without overwriting them")
 	require(strings.TrimSpace(e.git(root, true, "status", "--porcelain", "--untracked-files=no").Stdout) == "", "Live tracked files changed during synchronization")
 	e.git(root, true, "fetch", "-q", candidate, "HEAD")
 	e.git(root, true, "merge", "--ff-only", "--no-edit", "FETCH_HEAD")
@@ -242,7 +250,7 @@ func (e *syncEngine) sync(record, repo Object) Object {
 		e.ensure(root, state)
 		e.bindRemote(root, repo)
 		local := e.commit(root, false)
-		snapshot := snapshotHash(root)
+		snapshot := e.snapshotHash(root)
 		branch := str(binding["branch"])
 		remote := e.remoteHead(root, branch)
 		if remote == nil {
@@ -364,7 +372,7 @@ func (e *syncEngine) resolve(record, repo Object, id string, accept bool) Object
 		state := readState(root)
 		e.validateTree(work, str(record["id"]), genesis(state))
 		e.commit(work, true)
-		e.updateLive(root, work, conflict["local"], snapshotHash(root))
+		e.updateLive(root, work, conflict["local"], e.snapshotHash(root))
 		record["conflict"] = nil
 		record["status"] = "pending-push"
 		record["data_status"] = "pending-push"

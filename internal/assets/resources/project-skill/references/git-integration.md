@@ -5,9 +5,9 @@
 git_adapter.py 的 current/bind/unbind/list/check/add/adopt/remove/delivery/line-delivery/retain-check/retarget-plan/retarget-verify/integration-apply/line-retention/line-configure/line-state-plan/closure-plan 均需 --repo。current 可从已有本地绑定读取工作流路径，否则显式 --store。本地绑定保存在设备 agent-state/git 目录，按 Git 公共目录和工作树身份分开索引。--state-home 可显式指定仓库外目录；生成的项目脚本默认使用工程的设备目录。本体不读取这些文件，不跨客户端同步。
 
 ```sh
-python3 -B <工程>/.agents/skills/rum-project/scripts/git_adapter.py current --repo <代码树> --store <工程>/meta
-python3 -B <工程>/.agents/skills/rum-project/scripts/git_adapter.py bind --repo <代码树> --store <工程>/meta --topic <T-ID> --dry-run
-python3 -B <工程>/.agents/skills/rum-project/scripts/git_adapter.py bind --repo <代码树> --store <工程>/meta --topic <T-ID> --expect-revision <返回令牌>
+python3 -B <工程>/.agents/skills/rum-project/scripts/git_adapter.py current --repo <代码树> --store <context 返回的 Store>
+python3 -B <工程>/.agents/skills/rum-project/scripts/git_adapter.py bind --repo <代码树> --store <context 返回的 Store> --topic <T-ID> --dry-run
+python3 -B <工程>/.agents/skills/rum-project/scripts/git_adapter.py bind --repo <代码树> --store <context 返回的 Store> --topic <T-ID> --expect-revision <返回令牌>
 ```
 
 未绑定时明确返回规划/整合模式和 binding_required，不按 Topic ID 的分支命名猜测。agent 根据实际任务核对后显式 bind；不重命名现有分支。新建 Topic 分支优先沿用代码项目约定；省略 --branch 时仅在确认首次代码且没有已记录分支时建议 <type>/<Topic短编号>-<slug>，如 feat/T42-cache-timeout。feat/fix/docs/refactor/chore 保留常规含义，spike 的默认前缀为 chore。显式 --branch 允许用户自定义、带其他 Topic 编号或完全不带编号；只检查合法 Git 名称，不以名称推导归属。已登记分支优先恢复；建议名称已存在时拒绝自动接管，先核对后显式选择。开始会话从系统重读当前 Topic/关系，不依赖旧本地记录。

@@ -164,6 +164,9 @@ func (d *Device) Call(ctx context.Context, method string, params Object) (result
 	}
 	if !readonly {
 		op.lock(key)
+		if method != "workspace-migrate" && truth(params["project_id"]) {
+			require(!present(layoutOperation(d.Home, key)), "Interrupted workspace migration; run workspace-migrate --recover")
+		}
 	}
 	op.db, e = d.ReadDB()
 	must(e)

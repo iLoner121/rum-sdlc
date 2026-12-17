@@ -60,7 +60,7 @@ func bridge(home string, in io.Reader, out io.Writer) error {
 		if str("root") == "" {
 			return fmt.Errorf("Missing Store root")
 		}
-		contextPath := filepath.Join(filepath.Dir(s.Root), ".rum-context.json")
+		contextPath := filepath.Join(fsutil.WorkspaceForStore(s.Root), ".rum-context.json")
 		if fsutil.Exists(contextPath) {
 			context, e := fsutil.ReadJSON(contextPath)
 			if e != nil {
@@ -71,7 +71,7 @@ func bridge(home string, in io.Reader, out io.Writer) error {
 			if owner != home || meta != s.Root {
 				return fmt.Errorf("Store belongs to another project/device context; use its project entry")
 			}
-			if fsutil.Exists(filepath.Join(filepath.Dir(s.Root), ".rum-agent-update.json")) {
+			if fsutil.Exists(filepath.Join(filepath.Dir(contextPath), ".rum-agent-update.json")) {
 				return fmt.Errorf("Interrupted project update; recover with agent-install")
 			}
 			if i, e := os.Lstat(contextPath); e != nil || i.Mode()&os.ModeSymlink != 0 {

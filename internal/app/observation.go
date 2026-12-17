@@ -64,7 +64,9 @@ func (o *operation) observe(p Object) Object {
 		return report
 	}
 	require(topic != "", "Remote observation requires one explicit --topic")
-	review := getObject(object(object(cfg["repositories"], "repositories")["code"], "code"), "topic_reviews")[topic]
+	id, repo := selectedRepository(cfg, p)
+	report["repository_id"] = id
+	review := getObject(repo, "topic_reviews")[topic]
 	if review == nil {
 		report["status"] = "unbound"
 		report["next"] = "Register --review-url and --target-branch through bind-code"

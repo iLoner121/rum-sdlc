@@ -79,7 +79,7 @@ func ValidateConfig(value Object) (result Object, err error) {
 }
 func validateConfig(value Object) Object {
 	format := str(value["format"])
-	require(oneOf(format, "rum-workspace/1 rum-workspace/2 rum-workspace/3 rum-workspace/4 rum-workspace/5"), "Unsupported workspace configuration")
+	require(oneOf(format, "rum-workspace/1 rum-workspace/2 rum-workspace/3 rum-workspace/4 rum-workspace/5 rum-workspace/6"), "Unsupported workspace configuration")
 	text(value["name"], "Missing workspace name")
 	// This records the bundle that generated the configuration. Its compatibility
 	// is determined by the configuration format and contents.
@@ -91,35 +91,68 @@ func validateConfig(value Object) Object {
 		exact(value, "format name rules_version repositories", "Unknown project configuration fields")
 	}
 	repos := object(result["repositories"], "repositories")
-	exact(repos, "meta code", "Both meta/code bindings are required")
-	code := object(repos["code"], "code binding")
-	if oneOf(format, "rum-workspace/1 rum-workspace/2") && has(code, "auth") {
-		validateAuth(code["auth"])
-		delete(code, "auth")
-	}
-	if !oneOf(format, "rum-workspace/4 rum-workspace/5") {
-		code["kind"] = "unspecified"
-		if truth(code["url"]) {
-			code["kind"] = "git"
+	if format == layoutFormat {
+		defaultPaths(result)
+	} else {
+		exact(repos, "meta code", "Both meta/code bindings are required")
+		code := object(repos["code"], "code binding")
+		if oneOf(format, "rum-workspace/1 rum-workspace/2") && has(code, "auth") {
+			validateAuth(code["auth"])
+			delete(code, "auth")
 		}
-		code["topic_branches"] = Object{}
+		if !oneOf(format, "rum-workspace/4 rum-workspace/5 rum-workspace/6") {
+			code["kind"] = "unspecified"
+			if truth(code["url"]) {
+				code["kind"] = "git"
+			}
+			code["topic_branches"] = Object{}
+		}
+		if format != "rum-workspace/5" {
+			code["topic_reviews"] = Object{}
+		}
+		result["format"] = "rum-workspace/5"
 	}
-	if format != "rum-workspace/5" {
-		code["topic_reviews"] = Object{}
-	}
-	result["format"] = "rum-workspace/5"
 	for role, v := range repos {
 		binding := object(v, "repository binding")
 		allowed := "url kind topic_branches topic_reviews"
 		if role == "meta" {
 			allowed = "url auth visibility id branch"
 		}
+		if format == layoutFormat {
+			allowed += " role path description extensions"
+			roleName := text(binding["role"], "Repository role")
+			require((role == "meta") == (roleName == "meta"), "Only meta may have the meta role")
+			text(binding["description"], "Repository description")
+			if has(binding, "extensions") {
+				object(binding["extensions"], "Repository extensions")
+			}
+			if !has(binding, "url") {
+				binding["url"] = nil
+			}
+			if role == "meta" {
+				if !has(binding, "auth") {
+					binding["auth"] = Object{"mode": "device"}
+				}
+				if !has(binding, "visibility") {
+					binding["visibility"] = "private"
+				}
+			} else {
+				if !has(binding, "kind") {
+					binding["kind"] = "git"
+				}
+				for _, key := range []string{"topic_branches", "topic_reviews"} {
+					if !has(binding, key) {
+						binding[key] = Object{}
+					}
+				}
+			}
+		}
 		only(binding, allowed, "Unknown repository binding fields")
 		require(has(binding, "url"), "Repository URL field is required")
 		if binding["url"] != nil {
 			portableURL(binding["url"])
 		}
-		if role == "code" {
+		if role != "meta" {
 			require(oneOf(str(binding["kind"]), "git directory unspecified"), "Invalid code kind")
 			branches := object(binding["topic_branches"], "Missing Topic branch records")
 			for topic, b := range branches {

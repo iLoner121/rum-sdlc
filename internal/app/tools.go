@@ -16,7 +16,8 @@ func (d *Device) CheckToolStore(ctx context.Context, path, script string, recove
 	defer guard(&err)
 	root, e := filepath.Abs(path)
 	must(e)
-	if !fsutil.Exists(filepath.Join(filepath.Dir(root), ".rum-context.json")) {
+	workspace := fsutil.WorkspaceForStore(root)
+	if !fsutil.Exists(filepath.Join(workspace, ".rum-context.json")) {
 		return nil
 	}
 	db, e := d.ReadDB()
@@ -30,8 +31,9 @@ func (d *Device) CheckToolStore(ctx context.Context, path, script string, recove
 		}
 	}
 	require(record != nil, "Managed Store is not registered on this device; use its project entry")
+	require(!present(layoutOperation(d.Home, str(record["id"]))), "Interrupted workspace migration; run workspace-migrate --recover")
 	if !recovery {
-		require(!fsutil.Exists(filepath.Join(filepath.Dir(root), ".rum-agent-update.json")), "Interrupted project update; recover with agent-install")
+		require(!fsutil.Exists(filepath.Join(workspace, ".rum-agent-update.json")), "Interrupted project update; recover with agent-install")
 		if script != "workflow" {
 			o := &operation{device: d, ctx: ctx, db: db}
 			_, e = o.checkAgent(record)

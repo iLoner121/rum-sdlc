@@ -16,15 +16,22 @@ func (o *operation) bindCode(p Object) Object {
 	require(!(repository != "" && clearRepo), "Choose repository or clear-repository")
 	require(!(truth(branch) && clearBranch) && (topic != "" || !(truth(branch) || clearBranch)), "Branch changes require one Topic")
 	cfg := loadConfig(str(record["path"]), true)
-	binding := object(object(cfg["repositories"], "repositories")["code"], "code")
+	id, binding := selectedRepository(cfg, p)
 	code := ""
 	if path != "" {
 		value, e := fsutil.RealPath(path)
 		must(e)
 		code = value
 		o.available(code, str(record["id"]))
-		require(!fsutil.Overlap(str(record["path"]), code), "Code and management Store must be separate directory trees")
+		if truth(record["workspace"]) && record["repository_paths"] != nil {
+			require(code == repositoryPath(str(record["workspace"]), localPaths(record, cfg), id), "Use workspace-migrate to change a workspace repository path")
+		} else {
+			require(!fsutil.Overlap(str(record["path"]), code), "Code and management Store must be separate directory trees")
+		}
 		require(!fsutil.Exists(code) || fsutil.IsDir(code), "Code path must be a directory")
+		if truth(record["workspace"]) && record["repository_paths"] != nil && fsutil.IsDir(agentPath(code, ".git")) {
+			updateExclude(o.ctx, code, localPaths(record, cfg), id)
+		}
 	}
 	var localSource any
 	if repository != "" {
@@ -77,11 +84,18 @@ func (o *operation) bindCode(p Object) Object {
 		contract(o.ctx, "project.save", []any{record["path"], cfg}, func() any { saveConfig(str(record["path"]), cfg); return nil })
 		return nil
 	}))
-	if code != "" {
+	if code != "" && record["repository_paths"] == nil {
 		record["code_paths"] = []any{filepath.Clean(code)}
 	}
 	if repository != "" || clearRepo {
-		record["code_source"] = localSource
+		if id == "code" {
+			record["code_source"] = localSource
+		} else {
+			if record["repository_sources"] == nil {
+				record["repository_sources"] = Object{}
+			}
+			getObject(record, "repository_sources")[id] = localSource
+		}
 	}
 	delete(record, "code_status")
 	delete(record, "code_error")
@@ -89,4 +103,13 @@ func (o *operation) bindCode(p Object) Object {
 	result["repositories"] = cfg["repositories"]
 	result["next"] = "Association recorded; context/doctor do not inspect code. Use explicit remote observation if needed"
 	return result
+}
+
+func selectedRepository(cfg, p Object) (string, Object) {
+	id := str(p["repo_id"])
+	if id == "" {
+		id = "code"
+	}
+	require(id != "meta", "Select a non-management repository")
+	return id, object(getObject(cfg, "repositories")[id], "Unknown repository: "+id)
 }

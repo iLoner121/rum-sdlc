@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory(prefix='rum-repo-name-') as temp:
 
     project = run('workspace-init','--parent',root/'projects','--name','display-name','--date','2026-11-10')
     workspace = Path(project['workspace'])
-    state = workspace/'meta/state.json'
+    state = Path(project['path'])/'state.json'
     before = state.read_bytes()
     value = run('repository-plan','--project',project['id'])
     assert value['repository_name'] == 'RumSDLC_display-name' and value['source'] == 'project-name'

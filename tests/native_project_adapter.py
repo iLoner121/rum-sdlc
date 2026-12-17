@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory(prefix='rum-adapter-', dir='/private/tmp') as t
         return json.loads(run([binary, '--home', home, *args]).stdout)['result']
     record = rum('workspace-init','--parent',root / 'projects','--name','native','--date','2026-11-06')
     workspace = Path(record['workspace'])
-    code,meta = workspace/'code', workspace/'meta'
+    code,meta = workspace/'code', Path(record['path'])
     run(['git','-C',code,'init','-q','--initial-branch=main'])
     (code/'source.txt').write_text('base\n')
     run(['git','-C',code,'add','source.txt'])

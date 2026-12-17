@@ -76,42 +76,73 @@ export function parseManifest(input: unknown): Manifest {
 // Migrate only in memory, as app.ValidateConfig does when reading older bindings.
 export function parseConfig(input: unknown): ProjectConfig {
   const config = decode(input)
-  requireValid(text(config.format) && /^rum-workspace\/[1-5]$/.test(config.format)
+  requireValid(text(config.format) && /^rum-workspace\/[1-6]$/.test(config.format)
     && text(config.name) && text(config.rules_version), 'workspace configuration')
   const version = Number(config.format.at(-1))
   const repositories = version === 1 ? {
     meta: { url: null, auth: { mode: 'device' }, visibility: 'private' },
     code: { url: config.code_repository ?? null },
   } : object(config.repositories)
-  requireValid((version === 1 || Object.keys(config).length === 4) && Object.keys(repositories).length === 2, 'repository roles')
-  const meta = object(repositories.meta)
-  const code = { ...object(repositories.code) }
-  if (version <= 2) delete code.auth
-  if (version <= 3) {
-    code.kind = code.url ? 'git' : 'unspecified'
-    code.topic_branches = {}
+  requireValid((version === 1 || Object.keys(config).length === 4)
+    && (version === 6 || (Object.keys(repositories).length === 2 && Object.hasOwn(repositories, 'code'))), 'repository roles')
+  const fields = version === 6 ? ['role', 'path', 'description', 'extensions'] : []
+  const paths = new Set<string>()
+  if (version === 6) {
+    const metaPath = object(repositories.meta).path
+    requireValid(text(metaPath), 'meta path')
+    const base = metaPath.replace(/^\.\//, '').toLowerCase()
+    const prefix = base === '.' ? '' : base + '/'
+    const reserved = new Set(['.agents', '.rum-context.json', '.rum-agent-files.json', '.rum-agent-update.json',
+      '.rum-gitconfig', 'agents.md', 'rum.py', '.workflow.lock'])
+    const management = new Set(['state.json', '.rumsdlc-project.json', 'project-config.json', 'agents.md', 'workflow.md',
+      'readme.md', 'documents', 'custom', 'workflow', 'profiles', 'templates', 'rules', 'assets', 'references', '.workflow.lock'])
+    for (const [id, value] of Object.entries(repositories)) {
+      const repo = object(value)
+      requireValid(/^[a-z0-9][a-z0-9_.-]*$/i.test(id) && text(repo.role) && text(repo.description)
+        && (id === 'meta') === (repo.role === 'meta') && text(repo.path), 'repository declaration')
+      if ('extensions' in repo) object(repo.extensions)
+      const path = repo.path.replace(/^\.\//, '').toLowerCase()
+      requireValid(!paths.has(path) && (path === '.' || path.split('/').every(part =>
+        part && part !== '.git' && !/[. ]$/.test(part) && !/[\\:*?<>|"\x00\r\n]/.test(part))), 'repository path')
+      requireValid(!reserved.has(path.split('/')[0]) && (id === 'meta' || !path.startsWith(prefix)
+        || !management.has(path.slice(prefix.length).split('/')[0])), 'reserved repository path')
+      paths.add(path)
+    }
   }
-  if (version <= 4) code.topic_reviews = {}
+  const meta: Row = { ...(version === 6 ? { url: null, visibility: 'private', auth: { mode: 'device' } } : {}),
+    ...object(repositories.meta) }
   requireValid(object(meta.auth).mode === 'device' && (meta.visibility === 'public' || meta.visibility === 'private')
     && Object.keys(object(meta.auth)).length === 1
-    && Object.keys(meta).every(key => ['url', 'id', 'auth', 'branch', 'visibility'].includes(key))
+    && Object.keys(meta).every(key => ['url', 'id', 'auth', 'branch', 'visibility', ...fields].includes(key))
     && (meta.url === null || (text(meta.url) && /^https:\/\/github\.com\/[^?#\s]+$/.test(meta.url)))
     && (meta.id === undefined || (index(meta.id) && meta.id > 0))
     && (meta.branch === undefined || (text(meta.branch) && !meta.branch.startsWith('-'))), 'meta binding')
   const https = /^https:\/\/[^@/?#\s]+(?:\/[^?#\s]*)?$/
   const ssh = /^(?:ssh:\/\/(?:[^@:/\s]+@)?[^@/?#\s]+\/[^?#\s]+|[^@/:\s]+@[^/:\s]+:.+)$/
-  requireValid((code.url === null || (text(code.url) && (https.test(code.url) || ssh.test(code.url))))
-    && text(code.kind) && ['git', 'directory', 'unspecified'].includes(code.kind)
-    && Object.keys(code).every(key => ['kind', 'url', 'topic_branches', 'topic_reviews'].includes(key)), 'code binding')
-  for (const [id, branch] of Object.entries(object(code.topic_branches))) {
-    requireValid(topicId.test(id) && text(branch), 'topic branch')
+  const parsed: Row = { meta }
+  for (const [key, repo] of Object.entries(repositories)) {
+    if (key === 'meta') continue
+    const code: Row = { ...(version === 6 ? { url: null, kind: 'git', topic_branches: {}, topic_reviews: {} } : {}), ...object(repo) }
+    if (version <= 2) delete code.auth
+    if (version <= 3) {
+      code.kind = code.url ? 'git' : 'unspecified'
+      code.topic_branches = {}
+    }
+    if (version <= 4) code.topic_reviews = {}
+    requireValid((code.url === null || (text(code.url) && (https.test(code.url) || ssh.test(code.url))))
+      && text(code.kind) && ['git', 'directory', 'unspecified'].includes(code.kind)
+      && Object.keys(code).every(key => ['kind', 'url', 'topic_branches', 'topic_reviews', ...fields].includes(key)), 'code binding')
+    for (const [id, branch] of Object.entries(object(code.topic_branches))) {
+      requireValid(topicId.test(id) && text(branch), 'topic branch')
+    }
+    for (const [id, value] of Object.entries(object(code.topic_reviews))) {
+      const review = object(value)
+      requireValid(topicId.test(id) && text(review.url) && https.test(review.url) && text(review.target_branch), 'topic review')
+    }
+    parsed[key] = code
   }
-  for (const [id, value] of Object.entries(object(code.topic_reviews))) {
-    const review = object(value)
-    requireValid(topicId.test(id) && text(review.url) && https.test(review.url) && text(review.target_branch), 'topic review')
-  }
-  return { format: 'rum-workspace/5', name: config.name, rules_version: config.rules_version,
-    repositories: { meta, code } as ProjectConfig['repositories'] }
+  return { format: version === 6 ? 'rum-workspace/6' : 'rum-workspace/5', name: config.name, rules_version: config.rules_version,
+    repositories: parsed as ProjectConfig['repositories'] }
 }
 
 const topicId = /^T-\d{8}-[0-9a-f]{8}$/

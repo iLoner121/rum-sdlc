@@ -54,12 +54,17 @@ def check_store(value):
     if not value:
         return
     store = Path(value).expanduser().resolve()
-    context = store.parent / '.rum-context.json'
+    context = next((p / '.rum-context.json' for p in (store, *store.parents)
+                    if (p / '.rum-context.json').exists()), None)
+    if context is None:
+        return
+    if context.is_symlink():
+        raise ValueError('Unsafe project context')
     if context.exists():
         cfg = json.loads(context.read_text())
         if (not isinstance(cfg, dict) or not isinstance(cfg.get('device_home'), str)
                 or Path(cfg['device_home']).resolve() != _home
                 or not isinstance(cfg.get('meta'), str) or Path(cfg['meta']).resolve() != store):
             raise ValueError('Store belongs to another project/device context; use its project entry')
-        if (store.parent / '.rum-agent-update.json').exists():
+        if (context.parent / '.rum-agent-update.json').exists():
             raise ValueError('Interrupted project update; recover with agent-install')

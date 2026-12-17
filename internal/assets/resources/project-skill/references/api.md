@@ -7,8 +7,8 @@
 统一入口：
 
 ```sh
-python3 -B <工程>/.agents/skills/rum-project/scripts/workflow.py command --store <工程>/meta --request <请求JSON文件> --dry-run
-python3 -B <工程>/.agents/skills/rum-project/scripts/workflow.py command --store <工程>/meta --request <同一请求JSON文件> --expect-revision <返回令牌>
+python3 -B <工程>/.agents/skills/rum-project/scripts/workflow.py command --store <context 返回的 Store> --request <请求JSON文件> --dry-run
+python3 -B <工程>/.agents/skills/rum-project/scripts/workflow.py command --store <context 返回的 Store> --request <同一请求JSON文件> --expect-revision <返回令牌>
 ```
 
 请求格式：

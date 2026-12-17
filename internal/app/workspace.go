@@ -130,15 +130,20 @@ func (o *operation) buildWorkspace(mode string, p Object) (record Object) {
 	}
 	o.checkTarget(root)
 	must(os.MkdirAll(filepath.Dir(root), 0700))
+	cfg := workspaceConfig(name, repository, p)
+	paths := defaultPaths(cfg)
+	if adopting {
+		require(has(paths, "code"), "Adoption needs the code repository")
+	}
 	stage, e := os.MkdirTemp(filepath.Dir(root), ".rum-workspace-")
 	must(e)
 	id, e := fsutil.ID()
 	must(e)
 	journal := filepath.Join(o.device.Home, "operations", id+".json")
-	state := Object{"id": id, "mode": mode, "target": root, "stage": stage, "phase": "prepared"}
+	state := Object{"id": id, "mode": mode, "target": root, "stage": stage, "phase": "prepared", "code_path": paths["code"]}
 	must(fsutil.WriteJSON(journal, state))
 	before := copyObject(o.db)
-	moved, published, complete := false, false, false
+	published, complete := false, false
 	defer func() {
 		if complete {
 			return
@@ -147,32 +152,25 @@ func (o *operation) buildWorkspace(mode string, p Object) (record Object) {
 		if published {
 			must(os.Rename(root, stage))
 		}
-		if adopting && moved {
-			must(os.Rename(filepath.Join(stage, "code"), root))
+		if adopting && state["entries"] != nil {
+			restoreAdoption(state)
 		}
 		must(os.RemoveAll(stage))
 		state["phase"] = "rolled-back"
 		must(fsutil.WriteJSON(journal, state))
 	}()
-	if adopting {
-		must(os.Rename(root, filepath.Join(stage, "code")))
-		moved = true
-	} else {
-		must(os.Mkdir(filepath.Join(stage, "code"), 0700))
-	}
-	state["phase"] = "directory-ready"
-	must(fsutil.WriteJSON(journal, state))
+	meta := repositoryPath(stage, paths, "meta")
 	uuid, e := fsutil.ID()
 	must(e)
 	pid := "P-" + uuid
 	request := core.Request("project.init", Object{"id": pid, "name": name}, str(p["date"]), "User attached a workspace", nil, nil)
-	s, e := store.New(filepath.Join(stage, "meta"))
+	s, e := store.New(meta)
 	must(e)
 	preview, e := s.Execute(request, true, "")
 	must(e)
 	_, e = s.Execute(request, false, str(preview["revision"]))
 	must(e)
-	cfg := ensureConfig(filepath.Join(stage, "meta"), name, repository)
+
 	if adopting {
 		kind := "directory"
 		if isGit {
@@ -180,18 +178,45 @@ func (o *operation) buildWorkspace(mode string, p Object) (record Object) {
 		}
 		object(object(cfg["repositories"], "repositories")["code"], "code")["kind"] = kind
 	}
-	saveConfig(filepath.Join(stage, "meta"), cfg)
-	values := Object{"id": pid, "workspace": root, "workspace_name": name}
+	saveConfig(meta, cfg)
+	ensureFolders(stage, paths)
+	values := Object{"id": pid, "workspace_name": name}
+	setLayout(values, root, paths)
 	o.installWorkspaceAgent(values, stage)
+	engine := o.engine(nil, nil)
+	engine.git(meta, true, "init", "-q", "--initial-branch=main")
+	must(fsutil.WriteJSON(filepath.Join(meta, Manifest), manifestFor(readState(meta))))
+	if adopting {
+		target := repositoryPath(stage, paths, "code")
+		entries, err := os.ReadDir(root)
+		must(err)
+		names := []any{}
+		for _, entry := range entries {
+			_, err = os.Lstat(filepath.Join(target, entry.Name()))
+			require(os.IsNotExist(err), "Adoption path conflict: "+entry.Name())
+			names = append(names, entry.Name())
+		}
+		if isGit {
+			checkTracked(o.ctx, root, isolatedPaths(paths, "code"))
+			state["exclude"] = resourceBytes(excludePath(root))
+		}
+		state["entries"] = names
+		state["phase"] = "moving"
+		must(fsutil.WriteJSON(journal, state))
+		for _, v := range names {
+			must(os.Rename(filepath.Join(root, str(v)), filepath.Join(target, str(v))))
+		}
+		must(os.Remove(root))
+	}
+	updateExcludes(o.ctx, stage, paths)
 	state["phase"] = "ready"
 	must(fsutil.WriteJSON(journal, state))
 	must(os.Rename(stage, root))
 	published = true
-	record = o.register(filepath.Join(root, "meta"), readState(filepath.Join(root, "meta")))
-	for key, value := range values {
-		record[key] = value
+	record = o.register(str(values["path"]), readState(str(values["path"])))
+	for k, v := range values {
+		record[k] = v
 	}
-	record["code_paths"] = []any{filepath.Join(root, "code")}
 	state["phase"] = "complete"
 	must(fsutil.WriteJSON(journal, state))
 	complete = true
@@ -205,8 +230,13 @@ func (o *operation) recoverWorkspace(p Object) Object {
 	must(e)
 	root, stage := str(value["target"]), str(value["stage"])
 	require(value["mode"] == "adopt" && !oneOf(str(value["phase"]), "complete rolled-back recovered"), "This operation does not need adoption recovery")
-	require(!fsutil.Exists(root) && fsutil.IsDir(filepath.Join(stage, "code")), "Recovery is ambiguous; retain both paths and inspect the journal")
-	must(os.Rename(filepath.Join(stage, "code"), root))
+	if value["entries"] != nil {
+		require(fsutil.IsDir(stage), "Missing staging directory; inspect published workspace")
+		restoreAdoption(value)
+	} else {
+		require(!fsutil.Exists(root) && fsutil.IsDir(filepath.Join(stage, "code")), "Recovery is ambiguous; retain both paths and inspect the journal")
+		must(os.Rename(filepath.Join(stage, "code"), root))
+	}
 	value["phase"] = "recovered"
 	must(fsutil.WriteJSON(journal, value))
 	return Object{"restored": root, "retained_staging": stage}
@@ -242,9 +272,10 @@ func (o *operation) importWorkspace(p Object) Object {
 			os.RemoveAll(stage)
 		}
 	}()
-	state := o.engine(nil, hub).importProject(repo, filepath.Join(stage, "meta"))
+	incoming := filepath.Join(stage, "incoming")
+	state := o.engine(nil, hub).importProject(repo, incoming)
 	validateManifest(manifest, state)
-	cfg := loadConfig(filepath.Join(stage, "meta"), true)
+	cfg := loadConfig(incoming, true)
 	name := str(p["name"])
 	if name == "" {
 		name = str(cfg["name"])
@@ -264,21 +295,27 @@ func (o *operation) importWorkspace(p Object) Object {
 	if repo["private"] == true {
 		binding["visibility"] = "private"
 	}
-	saveConfig(filepath.Join(stage, "meta"), cfg)
-	must(os.Mkdir(filepath.Join(stage, "code"), 0700))
-	values := Object{"id": object(state["project"], "Project")["id"], "workspace": root, "workspace_name": name}
-	o.installWorkspaceAgent(values, stage)
-	must(os.Rename(stage, root))
+	saveConfig(incoming, cfg)
+	paths := selectLayout(defaultPaths(cfg), p)
+	tree := filepath.Join(stage, "workspace")
+	meta := repositoryPath(tree, paths, "meta")
+	must(os.MkdirAll(filepath.Dir(meta), 0700))
+	must(os.Rename(incoming, meta))
+	ensureFolders(tree, paths)
+	values := Object{"id": object(state["project"], "Project")["id"], "workspace_name": name}
+	setLayout(values, root, paths)
+	updateExcludes(o.ctx, tree, paths)
+	o.installWorkspaceAgent(values, tree)
+	must(os.Rename(tree, root))
 	published = true
-	record := o.register(filepath.Join(root, "meta"), state)
+	record := o.register(str(values["path"]), state)
 	for k, v := range values {
 		record[k] = v
 	}
-	record["code_paths"] = []any{filepath.Join(root, "code")}
 	record["remote"] = Object{"id": repo["id"], "full_name": repo["full_name"], "branch": branch, "allow_empty": false}
 	record["sync_enabled"] = getObject(repo, "permissions")["push"] == true
 	record["data_status"] = "synced"
-	record["last_head"] = o.engine(nil, nil).head(filepath.Join(root, "meta"))
+	record["last_head"] = o.engine(nil, nil).head(str(record["path"]))
 	record["last_sync"] = fsutil.Now()
 	record["agent_status"] = "ready"
 	record["status"] = "read-only-import"
@@ -292,4 +329,25 @@ func (o *operation) importWorkspace(p Object) Object {
 	result := copyObject(record)
 	result["code"] = Object{"status": "not-inspected", "blocking": false, "association": object(cfg["repositories"], "repositories")["code"], "next": "Agent obtains and verifies code independently; import transfers metadata only"}
 	return result
+}
+
+func restoreAdoption(state Object) {
+	root := str(state["target"])
+	code := agentPath(str(state["stage"]), relativePath(state["code_path"]))
+	must(os.MkdirAll(root, 0700))
+	for _, v := range array(state["entries"], "entries") {
+		name := text(v, "entry")
+		require(filepath.Base(name) == name && name != ".." && name != ".", "Invalid adoption entry")
+		from, to := filepath.Join(code, name), filepath.Join(root, name)
+		_, a := os.Lstat(from)
+		_, b := os.Lstat(to)
+		if os.IsNotExist(a) && b == nil {
+			continue
+		}
+		require(a == nil && os.IsNotExist(b), "Ambiguous adoption recovery: "+name)
+		must(os.Rename(from, to))
+	}
+	if has(state, "exclude") {
+		writeResource(excludePath(root), state["exclude"])
+	}
 }

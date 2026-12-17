@@ -29,6 +29,8 @@ func (o *operation) dispatch(method string, p Object) (result any, err error) {
 		return update.New(o.device.Home).Ack(str(p["version"]))
 	case "observe-code":
 		return o.observe(p), nil
+	case "workspace-migrate":
+		return o.migrateWorkspace(p), nil
 	case "workspace-init":
 		return o.buildWorkspace("init", p), nil
 	case "workspace-adopt":
@@ -201,7 +203,21 @@ func (o *operation) register(root string, state Object) Object {
 		require(existing == root || !fsutil.Overlap(root, existing), "Project Stores may not overlap")
 	}
 	record := Object{"id": id, "name": project["name"], "path": root, "code_paths": []any{}, "sync_enabled": false, "remote": nil, "status": "local-only", "registered_at": fsutil.Now(), "conflict": nil, "last_sync": nil, "last_head": nil, "error": nil, "identity_version": 4}
-	if filepath.Base(root) == "meta" && fsutil.IsFile(filepath.Join(root, configFile)) && fsutil.IsDir(filepath.Join(filepath.Dir(root), "code")) {
+	workspace := fsutil.WorkspaceForStore(root)
+	if fsutil.IsFile(filepath.Join(workspace, ".rum-context.json")) {
+		ctx, err := fsutil.ReadJSON(agentPath(workspace, ".rum-context.json"))
+		must(err)
+		require(ctx["project_id"] == id && ctx["workspace"] == workspace && ctx["meta"] == root, "Managed Store identity/path mismatch")
+		o.available(workspace, id)
+		cfg := loadConfig(root, true)
+		paths := defaultPaths(cfg)
+		if saved := getObject(ctx, "repository_paths"); len(saved) > 0 {
+			paths = selectLayout(paths, Object{"paths": saved})
+		}
+		require(repositoryPath(workspace, paths, "meta") == root, "Workspace layout differs from its Store")
+		setLayout(record, workspace, paths)
+		record["workspace_name"] = cfg["name"]
+	} else if filepath.Base(root) == "meta" && fsutil.IsFile(filepath.Join(root, configFile)) && fsutil.IsDir(filepath.Join(filepath.Dir(root), "code")) {
 		value, e := fsutil.ReadJSON(filepath.Join(root, configFile))
 		must(e)
 		if oneOf(str(value["format"]), "rum-workspace/1 rum-workspace/2 rum-workspace/3 rum-workspace/4 rum-workspace/5") {
@@ -293,6 +309,16 @@ func (o *operation) scan(p Object) Object {
 				return nil
 			}
 			if entry.IsDir() {
+				if fsutil.IsFile(filepath.Join(path, ".rum-context.json")) {
+					cfg, err := fsutil.ReadJSON(agentPath(path, ".rum-context.json"))
+					if err == nil && cfg["workspace"] == path && fsutil.Contains(path, str(cfg["meta"])) {
+						folder := agentPath(path, str(cfg["meta"]))
+						if err := attempt(func() { found = append(found, o.register(folder, readState(folder))) }); err != nil {
+							failures = append(failures, Object{"path": folder, "error": err.Error()})
+						}
+						return filepath.SkipDir
+					}
+				}
 				if path != root && (oneOf(entry.Name(), ".git .workflow.lock node_modules __pycache__") || path == o.device.Home) {
 					return filepath.SkipDir
 				}

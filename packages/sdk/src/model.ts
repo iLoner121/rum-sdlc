@@ -56,18 +56,35 @@ export interface Manifest {
   name?: string
 }
 
+interface RepositoryBinding {
+  path?: string
+  description?: string
+  role?: string
+  extensions?: Record<string, unknown>
+  url: string | null
+}
+
+interface SourceBinding extends RepositoryBinding {
+  kind: 'git' | 'directory' | 'unspecified'
+  topic_branches: Record<string, string>
+  topic_reviews: Record<string, { url: string; target_branch: string }>
+}
+
+interface MetaBinding extends RepositoryBinding {
+  id?: number
+  branch?: string
+  visibility: string
+  auth: { mode: 'device' }
+}
+
 export interface ProjectConfig {
-  format: 'rum-workspace/5'
+  format: 'rum-workspace/5' | 'rum-workspace/6'
   name: string
   rules_version: string
   repositories: {
-    meta: { id?: number; branch?: string; url: string | null; visibility: string; auth: { mode: 'device' } }
-    code: {
-      kind: 'git' | 'directory' | 'unspecified'
-      url: string | null
-      topic_branches: Record<string, string>
-      topic_reviews: Record<string, { url: string; target_branch: string }>
-    }
+    meta: MetaBinding
+    code?: SourceBinding
+    [id: string]: MetaBinding | SourceBinding | undefined
   }
 }
 

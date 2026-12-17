@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory(prefix='rum-numbering-', dir='/private/tmp') as
 
     project = rum('workspace-init', '--parent', root/'projects', '--name', 'numbering', '--date', '2026-11-10')
     workspace = Path(project['workspace'])
-    meta, code = workspace/'meta', workspace/'code'
+    meta, code = Path(project['path']), workspace/'code'
     scripts = workspace/'.agents/skills/rum-project/scripts'
 
     def flow(*args, success=True):

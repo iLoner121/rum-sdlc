@@ -167,3 +167,15 @@ test('a transient orphan in participation history fails only its source', async 
   assert.match(result.sources[0].error!, /history path/)
   assert.ok(result.data[0].iteration('ITER-002', 'history').rows.length)
 })
+
+test('flexible workspace declarations retain all repository identities and roles', () => {
+  const meta = { role: 'meta', description: 'management', path: '.' }
+  const api = { role: 'source', description: 'API', path: './services/api', extensions: { region: 'test' } }
+  const config = { ...bundle.config, format: 'rum-workspace/6', repositories: { meta, api } }
+  const result = parseConfig(config)
+  assert.deepEqual(result.repositories.api?.extensions, api.extensions)
+  assert.equal(result.repositories.code, undefined)
+  for (const invalid of [{ role: 'meta' }, { path: '../api' }, { path: '.' }, { path: 'x/.git/foo' }, { path: 'documents/api' }]) {
+    assert.throws(() => parseConfig({ ...config, repositories: { meta, api: { ...api, ...invalid } } }))
+  }
+})

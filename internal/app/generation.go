@@ -40,7 +40,7 @@ func writeResource(path string, value any) {
 	must(e)
 	must(fsutil.WriteBytes(path, raw))
 }
-func desiredResources(root, id, home, name string) map[string][]byte {
+func desiredResources(root, meta, id, home, name string) map[string][]byte {
 	result := map[string][]byte{}
 	prefix := ".agents/skills/rum-project/"
 	must(fs.WalkDir(assets.Files, "resources/project-skill", func(path string, entry fs.DirEntry, err error) error {
@@ -84,7 +84,7 @@ func desiredResources(root, id, home, name string) map[string][]byte {
 			executable = stable
 		}
 	}
-	context := Object{"format": "rum-agent-context/1", "project_id": id, "workspace": root, "meta": filepath.Join(root, "meta"), "code_binding": "Read rum.py context for actual device paths", "device_home": home, "core_scripts": filepath.Join(root, filepath.FromSlash(prefix), "native-core"), "runtime": executable, "runtime_kind": "go-native", "version": Version}
+	context := Object{"format": "rum-agent-context/1", "project_id": id, "workspace": root, "meta": meta, "code_binding": "Read rum.py context for actual device paths", "device_home": home, "core_scripts": filepath.Join(root, filepath.FromSlash(prefix), "native-core"), "runtime": executable, "runtime_kind": "go-native", "version": Version}
 	result[".rum-context.json"] = jsonBytes(context)
 	entry := "# RumSDLC Project\n\n工程：" + name + "；Project：" + id + "\n\n" +
 		"## 接管入口\n" +
@@ -96,7 +96,7 @@ func desiredResources(root, id, home, name string) map[string][]byte {
 		"\n" +
 		"## 目录与文档职责\n" +
 		"\n" +
-		"code/ 是默认代码目录，实际关联以 context 为准；meta/ 是独立管理数据目录。下表路径均相对于实际 Store，由 document 接口定位，不按显示名称或短编号猜测实体目录。\n" +
+		"仓库以 rum context 返回的 repositories 为准。按仓库标识、role 和 description 选择 actual_path，管理库使用 meta 字段，禁止根据目录名称猜测。下表路径均相对于实际 Store，由 document 接口定位，不按显示名称或短编号猜测实体目录。\n" +
 		"\n" +
 		"| 对象 | 正文入口 | 用途 |\n" +
 		"|---|---|---|\n" +
@@ -109,12 +109,12 @@ func desiredResources(root, id, home, name string) map[string][]byte {
 		"\n" +
 		"- TASK_CONTEXT.md 和 Task 活动文档仅用于 Topic。Milestone、Iteration 各维护一份 DESCRIPTION.md，不套用执行上下文或另建任务、设计、验收文档。\n" +
 		"- Topic 开题按 skill 的 context 模板准备上下文；PRD.md、DESIGN.md、acceptance.md 按需求、设计和验收准则逐步建立，不批量生成空文件。独立正文建立后，上下文只留摘要和链接。\n" +
-		"- 所有项目文档默认存放在 meta/ 管理库，包括需求、设计、架构、接口契约、长期决策、验收和交接。只有用户明确要求某份文档随代码交付时，才在 code/ 或实际绑定的代码仓库中创建、更新该文档。 项目级正文位置见 skill 的 references/design.md，本次拟议方案和执行过程保留在 Topic/Task。\n" +
+		"- 所有项目文档默认存放在 实际管理库，包括需求、设计、架构、接口契约、长期决策、验收和交接。只有用户明确要求某份文档随代码交付时，才在 code/ 或实际绑定的代码仓库中创建、更新该文档。 项目级正文位置见 skill 的 references/design.md，本次拟议方案和执行过程保留在 Topic/Task。\n" +
 		"- 正文记录目标、理由和证据；实体身份、状态、归属、成员、排序和历史以系统查询为准，不维护第二份可编辑台账。重要决定保留来源和日期，具体内容只维护一处并引用。\n" +
 		"\n" +
 		"## 数据保护与执行边界\n" +
 		"\n" +
-		"- 实体及关系写入先预检，再用返回令牌执行；不得直接修改 meta/state.json。正文通过 document 接口定位和检查，按需编辑并修复引用；文件存在不证明相应活动已完成。\n" +
+		"- 实体及关系写入先预检，再用返回令牌执行；不得直接修改 Store 下的 state.json。正文通过 document 接口定位和检查，按需编辑并修复引用；文件存在不证明相应活动已完成。\n" +
 		"- 通用文档接口允许选择字段；创建 Milestone、Iteration 或 Topic 不会自动完成所需正文，agent 应按上述职责准备文档。\n" +
 		"- Task done、Git 同步、代码合并与业务验收分别核实；不得互相替代或据此自动推进生命周期。\n" +
 		"\n" +
@@ -133,7 +133,7 @@ c=json.loads((root/'.rum-context.json').read_text())
 args=sys.argv[1:]
 def supplied(name):
  return any(arg.startswith('--') and arg != '--' and name.startswith(arg.split('=',1)[0]) for arg in args[1:])
-if args and args[0] in {'platform','enable','disable','sync','resolve','bind-code','conflict-retry','agent-install','project-update','project-identity'} and not supplied('--project'):
+if args and args[0] in {'platform','enable','disable','sync','resolve','bind-code','conflict-retry','agent-install','project-update','workspace-migrate','project-identity'} and not supplied('--project'):
  args += ['--project',c['project_id']]
 if args and args[0] in {'context','doctor','observe-code'} and not supplied('--path') and not supplied('--project'):
  args += ['--path',str(root)]
@@ -148,7 +148,7 @@ os.execv(sys.executable,[sys.executable,str(root/'rum.py'),'tool','workflow','--
 `)
 	return result
 }
-func recoverAgent(root string) {
+func recoverAgent(root, configName string) {
 	journal := agentPath(root, ".rum-agent-update.json")
 	if !fsutil.Exists(journal) {
 		return
@@ -156,7 +156,9 @@ func recoverAgent(root string) {
 	updates, e := fsutil.ReadJSON(journal)
 	must(e)
 	for name, v := range updates {
-		managedName(name, true)
+		if name != configName {
+			managedName(name, true)
+		}
 		item := object(v, "project recovery item")
 		exact(item, "before after", "Invalid project recovery item")
 		for _, v := range item {
@@ -182,16 +184,23 @@ func (o *operation) prepareAgentNative(record Object, physical string, updateCon
 	if actual == "" {
 		actual = root
 	}
-	configPath := agentPath(actual, "meta/project-config.json")
+	configName := configResource(record)
+	configPath := agentPath(actual, configName)
 	raw, e := os.ReadFile(configPath)
 	must(e)
 	value, e := jsonvalue.Decode(raw)
 	must(e)
 	originalConfig := object(value, "configuration")
 	cfg := validateConfig(originalConfig)
-	expected := contract(o.ctx, "workspace.generated_files", []any{root, filepath.Join(actual, "meta"), record["id"], o.device.Home, record["workspace_name"]}, func() map[string][]byte {
-		return desiredResources(root, str(record["id"]), o.device.Home, str(record["workspace_name"]))
+	expected := contract(o.ctx, "workspace.generated_files", []any{root, filepath.Dir(configPath), record["id"], o.device.Home, record["workspace_name"]}, func() map[string][]byte {
+		return desiredResources(root, filepath.Dir(filepath.Join(root, configName)), str(record["id"]), o.device.Home, str(record["workspace_name"]))
 	})
+	if record["repository_paths"] != nil {
+		ctx, err := jsonvalue.Decode(expected[".rum-context.json"])
+		must(err)
+		object(ctx, "context")["repository_paths"] = record["repository_paths"]
+		expected[".rum-context.json"] = jsonBytes(ctx)
+	}
 	old := Object{}
 	inventoryPath := agentPath(actual, ".rum-agent-files.json")
 	inventoryBefore := resourceBytes(inventoryPath)
@@ -206,7 +215,7 @@ func (o *operation) prepareAgentNative(record Object, physical string, updateCon
 			require(regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(str(digest)), "Invalid project inventory digest: "+name)
 		}
 	}
-	before := Object{"meta/project-config.json": hex.EncodeToString(raw), ".rum-agent-files.json": inventoryBefore}
+	before := Object{configName: hex.EncodeToString(raw), ".rum-agent-files.json": inventoryBefore}
 	names := Object{}
 	for name := range old {
 		names[name] = true
@@ -252,7 +261,7 @@ func (o *operation) prepareAgentNative(record Object, physical string, updateCon
 			}
 			return jsonBytes(cfg)
 		})
-		output["meta/project-config.json"] = hex.EncodeToString(data)
+		output[configName] = hex.EncodeToString(data)
 	}
 	updates := Object{}
 	for name, after := range output {
@@ -272,7 +281,7 @@ func (o *operation) installAgentNative(record Object, physical string, updateCon
 		actual = root
 	}
 	if prepared == nil {
-		recoverAgent(actual)
+		recoverAgent(actual, configResource(record))
 		prepared = o.prepareAgent(record, physical, updateConfig)
 	} else {
 		require(!fsutil.Exists(filepath.Join(actual, ".rum-agent-update.json")), "Project update needs recovery")

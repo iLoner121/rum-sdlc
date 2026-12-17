@@ -19,7 +19,7 @@ func managedName(name string, recovery bool) {
 	}
 	allowed := oneOf(name, "AGENTS.md rum.py .rum-context.json") || strings.HasPrefix(name, ".agents/skills/rum-project/") && len(strings.Split(name, "/")) > 3
 	if recovery {
-		allowed = allowed || oneOf(name, ".rum-agent-files.json meta/project-config.json")
+		allowed = allowed || name == ".rum-agent-files.json"
 	}
 	require(allowed, "Resource is outside managed project resources: "+name)
 }
@@ -106,7 +106,7 @@ func (o *operation) checkAgent(record Object) (result Object, err error) {
 	// exact hashes permit native health/sync to work without a Python interpreter.
 	// Only customized project scripts need their own Python environment to check syntax.
 	knownPython := map[string]bool{}
-	for _, data := range desiredResources(root, str(record["id"]), o.device.Home, str(record["workspace_name"])) {
+	for _, data := range desiredResources(root, str(record["path"]), str(record["id"]), o.device.Home, str(record["workspace_name"])) {
 		knownPython[jsonvalue.HashBytes(data)] = true
 	}
 	for _, name := range keys(inventory) {

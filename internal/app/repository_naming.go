@@ -64,7 +64,7 @@ func (o *operation) repositoryPlan(p Object) Object {
 	record := o.local(str(p["project_id"]))
 	cfg := loadConfig(str(record["path"]), true)
 	source, raw := "project-name", str(object(readState(str(record["path"]))["project"], "Project")["name"])
-	code := object(object(cfg["repositories"], "repositories")["code"], "code")
+	code := getObject(getObject(cfg, "repositories"), "code")
 	if name := codeRepositoryName(str(code["url"])); name != "" {
 		source, raw = "code-repository", name
 	}
