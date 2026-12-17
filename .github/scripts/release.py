@@ -82,10 +82,18 @@ def output(values):
 def plan():
     tag=baseline()
     latest=key(tag.removeprefix('v'))
+    retired = None
     for p in pending():
         sha=p['merge_commit_sha']
         version=version_at(sha)
         if key(version)>latest:
+            # PR #7 failed the Windows gate (Actions run 49868702334). Only
+            # this unpublished merge was retired. Keep the published base.
+            if (p['number'], sha, version) == (7, '01755205c4bec1b574591243eb596a48a35863be', '1.5.0'):
+                retired = version
+                continue
+            if retired and key(version) <= key(retired):
+                raise RuntimeError('Superseding release must be newer than ' + retired)
             expected=json.loads(run('go','run','./cmd/release-plan','--base',tag,'--source',sha))
             if key(version)<key(expected['version']):
                 raise RuntimeError('Merged release understates its change impact')
@@ -93,6 +101,8 @@ def plan():
             return
     sha=run('git','rev-parse','HEAD')
     p=json.loads(run('go','run','./cmd/release-plan','--base',tag,'--source',sha))
+    if retired and key(p['version']) <= key(retired):
+        raise RuntimeError('Superseding release must be newer than ' + retired)
     output({'publish':False,'prepare':p['releasable'],'sha':sha,'version':p['version'],'pr':0})
 
 def distribution_files(directory, sha, version, channel):
